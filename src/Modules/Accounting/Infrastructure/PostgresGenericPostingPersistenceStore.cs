@@ -137,7 +137,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                 var account = accountSnapshots[line.AccountCode];
                 var ruleLine = request.AcceptedRule.Lines.Single(item => item.Sequence == line.Sequence);
                 var ruleLineJson = PostgresPostingRuleCatalog.SerializeCanonical(ruleLine);
-                var amountBasisJson = CreateAmountBasisSnapshot(ruleLine, request.SourceEvent, line.AmountIrr);
+                var amountBasisJson = CreateAmountBasisSnapshot(ruleLine, request.SourceEvent, request.TaxMatrix, line.AmountIrr);
 
                 await InsertJournalLineAsync(
                     connection, transaction, journalId, line, index + 1,
@@ -809,14 +809,46 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
     private static string CreateAmountBasisSnapshot(
         PostingRuleLine ruleLine,
         ValidatedPostingSourceEvent sourceEvent,
+        TaxMatrixSnapshot? taxMatrix,
         long amountIrr)
     {
+        if (string.Equals(ruleLine.AmountBasis,"TAX_AMOUNT",StringComparison.Ordinal))
+        {
+            if (taxMatrix is null ||
+                !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate) ||
+                !taxMatrix.MatchesScope(sourceEvent.Values))
+                throw new InvalidDataException("Tax amount line has no exact, verified Tax Matrix entry.");
+            var baseKey = taxMatrix.CalculationBase switch
+            {
+                "SOURCE_AMOUNT" => "amount_irr",
+                "NET_AMOUNT" => "net_amount_irr",
+                "GROSS_AMOUNT" => "gross_amount_irr",
+                _ => throw new InvalidDataException("Tax Matrix calculation base is not registered.")
+            };
+            if (!sourceEvent.Values.TryGetValue(baseKey,out var rawTaxBase))
+                throw new InvalidDataException("Source event snapshot is missing the Tax Matrix calculation base.");
+            return PostgresPostingRuleCatalog.SerializeCanonical(new
+            {
+                basis=ruleLine.AmountBasis,
+                amountIrr,
+                sourceBase=rawTaxBase,
+                taxMatrixVersion=taxMatrix.MatrixVersion,
+                taxMatrixVersionNumber=taxMatrix.Version,
+                taxMatrixEntryVersion=taxMatrix.EntryVersion,
+                taxTreatment=taxMatrix.TaxTreatment,
+                taxRateNumerator=taxMatrix.RateNumerator,
+                taxRateDenominator=taxMatrix.RateDenominator,
+                calculationBase=taxMatrix.CalculationBase,
+                roundingMode=taxMatrix.RoundingMode,
+                legalSourceReference=taxMatrix.SourceReference
+            });
+        }
+
         var key = ruleLine.AmountBasis switch
         {
             "SOURCE_AMOUNT" => "amount_irr",
             "SOURCE_NET_AMOUNT" => "net_amount_irr",
             "DISCOUNT_AMOUNT" => "discount_amount_irr",
-            "TAX_AMOUNT" => "tax_amount_irr",
             "EXTRA_CHARGE_AMOUNT" => "extra_charge_amount_irr",
             _ => throw new InvalidDataException("Accepted Rule amount basis is not registered.")
         };
