@@ -81,7 +81,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[]
                 {
                     "ثبت نسخه جدید عنوان فارسی/انگلیسی با زنجیره شواهد و حفظ تاریخچه عنوان قبلی.",
-                    "تعیین TaxMode، TaxTreatment، TaxModeConstraint و تاریخ اثر فقط با Tax Matrix معتبر و تاریخ‌دار.",
+                    "تعیین TaxModeConstraint در سطح حساب؛ TaxMode فقط در FinancialEvent و TaxTreatment فقط در Tax Matrix نسخه‌دار/تاریخ‌دار.",
                     "تکمیل crosswalk دوطرفه FE-06/FE-27 و آزمون‌های مالیات ورودی؛ تا آن زمان Posting مسدود است."
                 },
                 new[] { "OWN-7C-043", "WP06-7C-v0.4", "WP06-7B-v0.2", "COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001" }),
@@ -122,7 +122,7 @@ public static class CoaStage1ConflictResolutionCatalog
                 new[] { "110701", "1109", "2109" },
                 new[]
                 {
-                    "تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار، TaxMode و TaxTreatment هر حساب و هر رویداد با منبع قانونی و تاریخ اثر معتبر.",
+                    "تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار برای TaxTreatment و تعیین FinancialEvent.TaxMode مستقل از AccountDefinition؛ هر دو با منبع قانونی و تاریخ اثر معتبر.",
                     "پیاده‌سازی TaxLine identity و reclassification نسخه‌دار 1109→110701 فقط پس از اثبات قابلیت بازیافت؛ همراه برگشت و idempotency.",
                     "اثبات عدم دوباره‌شماری در Tax Subledger، خرید، فروش، اظهارنامه و برگشت؛ TaxMode=0 باید همه Tax Lineها و TaxPostingها را ببندد."
                 },
