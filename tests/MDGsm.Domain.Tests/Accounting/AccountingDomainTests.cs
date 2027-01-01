@@ -299,7 +299,7 @@ public sealed class AccountingDomainTests
             EligibleAccount("4101", Guid.CreateVersion7(), "FE-03", AccountNature.Revenue, AccountNormalBalance.Credit),
             EligibleAccount("2101", Guid.CreateVersion7(), "FE-03", AccountNature.Liability, AccountNormalBalance.Credit)
         ]);
-        var tax = new TaxMatrixSnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true);
+        var tax = new TaxMatrixSnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true, true);
         var service = new PostingPreflightService(new RuleCatalog(rule), accounts, new PeriodCatalog(OpenPeriod()));
         Assert.Equal(4, rule.Lines.Count);
         Assert.True(rule.HasCompleteLineDefinitions);
@@ -369,7 +369,7 @@ public sealed class AccountingDomainTests
             new PeriodCatalog(OpenPeriod()));
 
         var result = await service.EvaluateAsync(
-            new("FE-06", EffectiveDate, true, new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true)));
+            new("FE-06", EffectiveDate, true, new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true, true)));
 
         Assert.False(result.IsEligible);
         Assert.Contains(PostingBlockReason.TaxModeDisabled, result.BlockReasons);
