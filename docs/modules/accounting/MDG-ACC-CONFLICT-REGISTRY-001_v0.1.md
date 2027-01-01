@@ -535,7 +535,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 - **فایل‌های متأثر:** مسیرهای اجرایی، قراردادها، آزمون‌ها و رجیسترهایی که در فهرست ترکیبی همین رکورد نام برده شده‌اند.
 - **Migrationهای متأثر/مرجع:** شماره‌های Migration صریحاً ذکرشده در فهرست ترکیبی همین رکورد؛ هر DDL جدید منوط به رزرو WG-0 است.
 - **آزمون اثبات رفع:** exact-head PR #333/#336 check runs (PostgreSQL 18 Linux + Windows, Finance 7D, Persons, O-20, checksum/replay); migration registry unit tests; SHA256 manifest verification.
-- **وضعیت نهایی:** OPEN — current registry is stale; exact proof status must be verified before status promotion. No migration status is changed by this Registry PR.
+- **وضعیت نهایی:** RESOLVED — Migration Sequence Registry rows 0063/0064 now state VERIFIED_DISPOSABLE, supported by exact-head merged PRs #333/#336, independent `mrdeljoe4` approvals, and all 9 exact-head workflows SUCCESS for each PR (including PostgreSQL 18 Linux/Windows and Finance 7D). PR #337 AccountClass reader also has all 9 exact-head workflows SUCCESS. The vocabulary remains empty and all 81 AccountClass rows remain UNRESOLVED; this status reconciliation does not authorize production apply or Posting.
 
 
 ## 6. Cross-layer invariants and non-negotiable controls
