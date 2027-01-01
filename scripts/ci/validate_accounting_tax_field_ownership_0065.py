@@ -118,7 +118,7 @@ for token in (
     if token not in migration:
         fail(f"Migration 0065 is missing required ownership/security invariant: {token}")
 
-if re.search(r"AS \\$(?!\\$)", migration):
+if re.search(r"AS \$(?!\$)", migration):
     fail("Migration 0065 contains an unterminated PL/pgSQL dollar-quote delimiter.")
 if "PostgresPostingTaxMatrixCatalog" not in integration_test or "PostgresPostingTaxPolicyCatalog" in integration_test:
     fail("PostgreSQL integration tests must exercise the event-scoped Tax Matrix catalog.")
