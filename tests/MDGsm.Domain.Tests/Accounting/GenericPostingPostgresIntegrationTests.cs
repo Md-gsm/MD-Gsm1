@@ -1,3 +1,4 @@
+using MDGsm.Accounting.Application;
 using MDGsm.Accounting.Domain;
 using MDGsm.Accounting.Infrastructure;
 using Npgsql;
