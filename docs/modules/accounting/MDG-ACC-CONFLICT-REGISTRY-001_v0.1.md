@@ -51,7 +51,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-110701-TAX-ROLE
 
 - **حساب/رویداد مرتبط:** 110701؛ موضوع: 110701 — تعارض عنوان پیش‌پرداخت تأمین‌کننده با نقش مالیات خرید قابل استرداد
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — OWN-7C-043, WP06-7C-v0.4, WP06-7B-v0.2, COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-110701-TAX-ROLE` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** ثبت نسخه جدید عنوان فارسی/انگلیسی با زنجیره شواهد و حفظ تاریخچه عنوان قبلی.؛ تعیین TaxMode، TaxTreatment، TaxModeConstraint و تاریخ اثر فقط با Tax Matrix معتبر و تاریخ‌دار.؛ تکمیل crosswalk دوطرفه FE-06/FE-27 و آزمون‌های مالیات ورودی؛ تا آن زمان Posting مسدود است.
@@ -63,7 +63,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-6104-LANDED-COST
 
 - **حساب/رویداد مرتبط:** 6104, 110801؛ موضوع: 6104 — مرزبندی هزینه اداری/عمومی با هزینه تکمیلی خرید
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7B-v0.2, WP06-7B-7C-7D-INTEGRATED-v0.6, OWN-7C-043.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-6104-LANDED-COST` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل سیاست مصوب تفکیک حمل، بیمه، گمرک و سایر هزینه‌ها بر اساس ماهیت اقتصادی.؛ تعیین مبنای تخصیص، شناسه Cost Layer، گردکردن و جلوگیری از سرمایه‌ای‌سازی تکراری.؛ تکمیل FE-15، پیوند خرید/رسید/فاکتور و آزمون‌های سرمایه‌ای‌سازی در برابر شناسایی هزینه.
@@ -75,7 +75,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CHEQUE-LIFECYCLE
 
 - **حساب/رویداد مرتبط:** 110401, 110402, 110403, 110404؛ موضوع: 110401–110404 — نقش‌های چرخه چک
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — OWN-7C-004-R1, WP06-7C-v0.4, WP06-7B-v0.2, Migration-0045-FE-14.
 - **تصمیم معتبر:** وضعیت `RoleResolvedLifecycleBlocked` — نقش حل‌شده؛ چرخه عمر/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CHEQUE-LIFECYCLE` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تطبیق نسخه عنوان/صفات منبع با نقش‌های مصوب و تعریف Subledger و تاریخچه وضعیت.؛ تعریف transitionهای مجاز، مدارک بانک/وصول/برگشت و کنترل انتقال یکتا.؛ تکمیل FE-14 و آزمون عدم دوباره‌شماری و بازسازی یک‌باره دریافتنی؛ Posting فعلاً مسدود است.
@@ -87,7 +87,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-TAX-CONTROL-110701-1109-2109
 
 - **حساب/رویداد مرتبط:** 110701, 1109, 2109؛ موضوع: 110701 / 1109 / 2109 — قرارداد کنترل مالیات ورودی و خروجی
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, OWN-7C-043, Migration-0042.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-TAX-CONTROL-110701-1109-2109` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار، TaxMode و TaxTreatment هر حساب و هر رویداد با منبع قانونی و تاریخ اثر معتبر.؛ پیاده‌سازی TaxLine identity و reclassification نسخه‌دار 1109→110701 فقط پس از اثبات قابلیت بازیافت؛ همراه برگشت و idempotency.؛ اثبات عدم دوباره‌شماری در Tax Subledger، خرید، فروش، اظهارنامه و برگشت؛ TaxMode=0 باید همه Tax Lineها و TaxPostingها را ببندد.
@@ -99,7 +99,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-INVENTORY-TRADEIN-BOUNDARY
 
 - **حساب/رویداد مرتبط:** 110801, 110802, 110803, 110804, 110805, 110806, 2111؛ موضوع: 110801–110806 / 110803 / 2111 — کنترل GL موجودی و Trade-In
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, WP06-7D-v0.2, Migration-0046.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-INVENTORY-TRADEIN-BOUNDARY` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل قرارداد Inventory Subledger، مالک داده و ابعاد لازم برای هر دسته.؛ تکمیل TradeInId و پیوند دو سند مستقل موجودی و بدهی، با رسید/پذیرش و مدرک مالکیت.؛ آزمون اتمیک بودن موجودی و دفترکل، ارزش‌گذاری، برگشت، شکست جزئی و جلوگیری از تهاتر 110803/2111.
@@ -111,7 +111,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-INVENTORY-SHORTAGE-SUSPENSE
 
 - **حساب/رویداد مرتبط:** 110808, 620201, 2113, 610801؛ موضوع: 110808 / 620201 / 2113 / 610801 — کسری و مازاد شمارش
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, OWN-7C-043, Migration-0045-FE-16.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-INVENTORY-SHORTAGE-SUSPENSE` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل مالکیت مانده، مدارک شمارش و بازشماری، تأیید مستقل و قاعده رفع تعلیق.؛ تفکیک زیان قطعی از اختلاف تعلیقی و جلوگیری از شناسایی هم‌زمان در 110808 و 610801.؛ تکمیل FE-16 و آزمون‌های مثبت/منفی، aging و clearing.
@@ -123,7 +123,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-UNALLOCATED-IN-OUT-SEPARATION
 
 - **حساب/رویداد مرتبط:** 110703, 2107؛ موضوع: 110703 در برابر 2107 — پرداخت خروجی و دریافت ورودی تخصیص‌نیافته
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, WP06-7B-v0.2.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-UNALLOCATED-IN-OUT-SEPARATION` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل source document، مالک جریان، ابعاد تخصیص، aging و trigger تخصیص/برگشت هر دو سمت.؛ تکمیل FE-03/04/05 و FE-12 و آزمون عدم netting و تخصیص/برگشت تکراری.
@@ -135,7 +135,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CASH-IN-TRANSIT-VS-PSP
 
 - **حساب/رویداد مرتبط:** 1110, 110302؛ موضوع: 1110 در برابر 110302 — وجه نقد فیزیکی در راه و clearing PSP
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, Migration-0046.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CASH-IN-TRANSIT-VS-PSP` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل persistence منابع PSP و بانک، شناسه‌های Provider/Settlement/Transfer و سمت تسویه.؛ تکمیل تطبیق سه‌طرفه، کارمزد ناخالص/خالص و آزمون عدم تهاتر با وجه نقد فیزیکی.
@@ -147,7 +147,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-SUPPLIER-PAYABLE-GRNI
 
 - **حساب/رویداد مرتبط:** 2101, 2103, 2110, 2114؛ موضوع: 2101 / 2103 / 2110 / 2114 — تفکیک بدهی فاکتورشده و GRNI
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, OWN-7C-043, Migration-0045-FE-20.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-SUPPLIER-PAYABLE-GRNI` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل FE-20 برای 2114: دریافت و تأیید خدمت، طرف قرارداد، تعهد پرداخت و زمان شناسایی.؛ تعیین والد، Nature، NormalBalance، Subledger و تاریخ اثر برای 2114 فقط با منبع صریح.؛ اثبات تفکیک فاکتور، رسید کالا، خدمت و برگشت/اصلاح؛ همه حساب‌ها تا تکمیل شواهد Posting-blocked می‌مانند.
@@ -159,7 +159,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CUSTOMER-REFUND-2115
 
 - **حساب/رویداد مرتبط:** 2115, 2107؛ موضوع: 2115 و 2107 — بدهی استرداد مشتری
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7B-v0.2, WP06-7C-v0.4.
 - **تصمیم معتبر:** وضعیت `CandidateNotCreated` — نامزد ایجادنشده؛ ایجاد حساب ممنوع تا تصمیم مستقل. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CUSTOMER-REFUND-2115` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** اثبات مستقل Nature، نقش، والد، Subledger، رویدادهای مجاز و عدم تداخل با Treasury/Finance.؛ تصویب چرخه کامل Refund، شکست/برگشت پرداخت، مجوز، idempotency و آزمون‌های مرتبط پیش از ایجاد هر حساب.
@@ -171,7 +171,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-EQUITY-3101-3105-OPENING-3199
 
 - **حساب/رویداد مرتبط:** 3101, 3102, 3103, 3104, 3105, 3199؛ موضوع: 3101–3105 و 3199 — حقوق مالکانه و کنترل افتتاحیه
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, WP06-7B-v0.2, FE-34.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-EQUITY-3101-3105-OPENING-3199` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل نگاشت مصوب سرمایه/جاری مالک/برداشت/نتیجه سال/تعدیلات سنواتی و مستندات مانده افتتاحیه.؛ تعیین Subledger/Party، ابعاد، NormalBalance نهایی، رویدادهای بستن و بازگشایی و idempotency.؛ تکمیل FE-34 و آزمون انتقال کنترل‌شده از 3199؛ تا آن زمان هر پنج حساب حقوق مالکانه مسدود هستند.
@@ -183,7 +183,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CONTRA-REVENUE-4201-4203
 
 - **حساب/رویداد مرتبط:** 4201, 4202, 4203؛ موضوع: 4201–4203 — تفکیک برگشت فروش، سایر کاهنده‌ها و تخفیف
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — WP06-7C-v0.4, WP06-7B-v0.2, FE-13, COA-STAGE1-OWNER-DECISIONS-002.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CONTRA-REVENUE-4201-4203` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل ReasonCodeهای متمایز و نگاشت هر علت به FE و سند مبنا.؛ تکمیل اثر مالیاتی، مجوز/سقف تخفیف، برگشت جزئی/کامل و آزمون عدم ثبت دوگانه.؛ حفظ Draft و BLOCKED تا تکمیل Canonical، تاریخ اثر و آزمون‌های FE-10/10b/13.
@@ -195,7 +195,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-110807-R1-NO-WIP
 
 - **حساب/رویداد مرتبط:** 110807؛ موضوع: 110807 — منع استفاده در R1
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, FE-09, FE-32.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-110807-R1-NO-WIP` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** هر پیشنهاد آینده برای WIP نیازمند تعیین مالکیت/کنترل، لحظه شناسایی، قرارداد RepairOperations و مرز موجودی/هزینه مستقل است.
@@ -207,7 +207,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-ROUNDING-4107-5106-6205
 
 - **حساب/رویداد مرتبط:** 4107, 5106, 6205؛ موضوع: 4107 / 5106 / 6205 — حساب‌های سود و زیان گردکردن
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, WP06-7B-v0.2, O-09.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-ROUNDING-4107-5106-6205` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** اثبات عدم برخورد شناسه/نقش در کل Namespace کدینگ و تطبیق با تعریف نسخه‌دار هر دو حساب.؛ تعیین تاریخ اثر، رویدادهای مجاز، محل محاسبه و آزمون مبلغ صحیح/مرزی و برگشت؛ 5106 همچنان DESIGN_ONLY و Posting-blocked است.
@@ -219,7 +219,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-6204-HISTORICAL
 
 - **حساب/رویداد مرتبط:** 6204؛ موضوع: 6204 — شناسه تاریخی با محدودیت Canonical/No Posting
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, O-05.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-6204-HISTORICAL` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** هیچ حساب/کد جایگزین بدون پرونده نقش مستقل و اثبات عدم هم‌پوشانی ایجاد نمی‌شود.
@@ -231,7 +231,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CANDIDATE-110301-620202
 
 - **حساب/رویداد مرتبط:** 110301, 620202, 110302, 110801, 110808, 620201؛ موضوع: 110301 و 620202 — معین‌های پیشنهادی ایجادنشده
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, Migration-0042.
 - **تصمیم معتبر:** وضعیت `CandidateNotCreated` — نامزد ایجادنشده؛ ایجاد حساب ممنوع تا تصمیم مستقل. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CANDIDATE-110301-620202` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** برای هر نامزد، نقش مستقل و مسیرهای منبع/تطبیق/پاکسازی باید با شواهد و تست مستقل اثبات شود.
@@ -243,7 +243,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-110809-PROHIBITED
 
 - **حساب/رویداد مرتبط:** 110809؛ موضوع: 110809 — شناسه ممنوع
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, Migration-0042.
 - **تصمیم معتبر:** وضعیت `ProhibitedIdentifier` — شناسه ممنوع. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-110809-PROHIBITED` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** کنترل ممنوعیت باید در Registry، migration، Domain، API و تمام مسیرهای Posting حفظ و با آزمون منفی پوشش داده شود.
@@ -255,7 +255,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-CANONICAL-RESTRICTIONS-2102-2106
 
 - **حساب/رویداد مرتبط:** 2102, 2106, 2107؛ موضوع: 2102 و 2106 — محدودیت Canonical/No Posting و منع استفاده از 2106 برای دریافت تخصیص‌نیافته
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, Migration-0042.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-CANONICAL-RESTRICTIONS-2102-2106` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** حفظ account_status=ACTIVE فنی مصوب Migration 0051، همراه محدودیت Canonical/No Posting؛ هر تغییر نقش یا رفع محدودیت نیازمند شواهد و تصمیم مستقل مالک است.؛ تکمیل تطبیق سند مبنا، زیرمعین و aging برای 2107؛ هیچ مانده یا رویدادی بین 2106 و 2107 تهاتر نمی‌شود.
@@ -267,7 +267,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-STRUCTURAL-HEADERS-1104-1108
 
 - **حساب/رویداد مرتبط:** 1104, 1106, 1107, 1108؛ موضوع: 1104 / 1106 / 1107 / 1108 — سرفصل‌های ساختاری
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — COA-HEADERS-OWNER-DECISION-002, COA-HEADER-NA-DOMAIN-RULE-0061, Migration-0060, Migration-0061.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-STRUCTURAL-HEADERS-1104-1108` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** AccountClass، تاریخ اثر و سایر صفات نامعلوم Canonical همچنان باید منبع‌دار تکمیل شوند.؛ دو کانال Manual Journal و Automatic Posting برای سرفصل‌ها و همه حساب‌ها همچنان BLOCKED هستند.
@@ -279,7 +279,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-LEGACY-HEADER-TITLE-FINDINGS
 
 - **حساب/رویداد مرتبط:** 1104, 1106, 1107, 1108؛ موضوع: یافته‌های قدیمی عنوان Canonical سرفصل‌ها در Migration 0042
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — Migration-0042, Migration-0060, COA-81-ACCOUNT-TITLES-OWNER-APPROVAL-001.
 - **تصمیم معتبر:** وضعیت `Superseded` — منسوخ‌شده با مرجع جانشین؛ تاریخچه حفظ شود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-LEGACY-HEADER-TITLE-FINDINGS` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** در رجیستر findings باید رابطه superseded-by-0060 ثبت شود؛ رکورد ممیزی 0042 append-only و دست‌نخورده می‌ماند.
@@ -291,7 +291,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-ROUNDING-THRESHOLD-O09
 
 - **حساب/رویداد مرتبط:** 4107, 5106؛ موضوع: O-09 — حد آستانه 100,000 ریال
-- **منبع اول:** COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md` — تصمیم رسمی مالک؛ تاریخ 2026-12-30؛ نسخه 0.1 صرفاً تاریخچه است.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs` — O-09, WP06-7B-v0.2.
 - **تصمیم معتبر:** وضعیت `ExplicitlyRejected` — صریحاً ردشده. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-ROUNDING-THRESHOLD-O09` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** آزمون‌های integer-IRR باید نبود threshold و حد ±1 ریال در سطح سند را اثبات کنند؛ این سیاست به معنی اجازه Posting برای حساب‌ها نیست.
@@ -303,7 +303,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-TAX-INPUT-TRIAD
 
 - **حساب/رویداد مرتبط:** 1109, 110701, 2109؛ موضوع: 1109 / 110701 / 2109 — مرزبندی کنترل مالیات ورودی و دارایی بازیافت‌پذیر
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — Migration-0046, WP06-7C-v0.4, WP06-7B-v0.2-FE-06, WP06-7B-v0.2-FE-27.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-TAX-INPUT-TRIAD` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل Tax Matrix نسخه‌دار/تاریخ‌دار و طبقه‌بندی recoverable/non-recoverable برای هر کالا/خدمت/مؤدی.؛ پیاده‌سازی TaxLine identity، reclassification 1109→110701 و تست عدم دوباره‌شماری و برگشت.؛ TaxMode=0 فعلی باید تمام TaxLine/TaxPostingها را متوقف نگه دارد.
@@ -315,7 +315,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-TAXMODE-ZERO-LEGAL-GATE
 
 - **حساب/رویداد مرتبط:** 110701, 1109, 2109؛ موضوع: TaxMode=0 — دروازه قانونی و عملیاتی مالیات
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — MDG-ARCH-MASTER-001-v3.0.4-P29, WP06-7B-v0.2-FE-27, Migration-0046.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-TAXMODE-ZERO-LEGAL-GATE` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تعیین وضعیت و طبقه مالیاتی کسب‌وکار و شناسه کالا/خدمت قبل از هر TaxMode مثبت.؛ ایجاد Tax Matrix version/effective-date و منبع قانونی برای هر قلم؛ نرخ یا استثنا hard-code نشود.؛ تا عبور از Legal Gate، TaxMode=0 و e-invoice/TaxIntegration خاموش می‌مانند.
@@ -327,7 +327,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-EFFECTIVE-DATE-POLICY
 
 - **حساب/رویداد مرتبط:** 110701, 1109, 2109, 2114, 3101, 3102, 3103, 3104, 3105, 4107, 5106, 4201, 4202, 4203, 6104؛ موضوع: EffectiveFrom/EffectiveTo — تاریخ اثر نسخه‌دار حساب‌ها
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — COA-STAGE1-OWNER-DECISIONS-002, WP06-7C-v0.4, Migration-0060, Migration-0059.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-EFFECTIVE-DATE-POLICY` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** بازیابی تاریخ اثر از منبع حساب/قرارداد/قانون یا ثبت تاریخ صریح آینده‌نگر با تصمیم جداگانه مالک.؛ تکمیل temporal validation، عدم retroactive mutation و FK نسخه تعریف در JournalLine.؛ تا ثبت تاریخ مستند، EffectiveFrom unresolved می‌ماند و Posting مرتبط BLOCKED است.
@@ -339,7 +339,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-EQUITY-3101-3105
 
 - **حساب/رویداد مرتبط:** 3101, 3102, 3103, 3104, 3105, 3199؛ موضوع: 3101–3105 — نقش و سمت عادی طراحی حقوق مالکانه
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — MDG-ARCH-MASTER-001-v3.0.4-P02, Migration-0045-COA-S4-EQUITY-3101-3105, WP06-7B-v0.2-FE-34, WP06-7B-v0.2-FE-38.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-EQUITY-3101-3105` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل source lineage، AccountClass، EffectiveFrom/To و اسناد مانده افتتاحیه هر حساب.؛ تکمیل Owner/Party Subledger برای 3102، کنترل دستی و رویدادهای سیستمی برای 3104/3105 و قاعده دوره/اصلاح سنواتی.؛ تکمیل FE-28/FE-34/FE-38، آزمون بستن تکرارپذیر و انتقال کنترل‌شده از 3199؛ هر پنج حساب No Posting می‌مانند.
@@ -351,7 +351,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-REASONCODE-4201-4203
 
 - **حساب/رویداد مرتبط:** 4201, 4202, 4203؛ موضوع: 4201–4203 — مالکیت کاتالوگ ReasonCode و تفکیک چرخه‌ها
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — Migration-0045-COA-S4-CONTRA-REVENUE, WP06-7B-v0.2-FE-13, WP06-7D-v0.2-GATE-014.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-REASONCODE-4201-4203` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** ایجاد کاتالوگ بسته و نسخه‌دار ReasonCode در مالک Sales/Pricing؛ هیچ مقدار generic OTHER مجاز نیست.؛ تکمیل نگاشت دوجهته ReasonCode→FE→420x، سند مبدأ/ردیف، مجوز تخفیف/اصلاح، Tax treatment و برگشت جزئی/کامل.؛ تکمیل FE-10/FE-10b/FE-12/FE-13 و تست برگشت فیزیکی، credit note و cash refund به‌صورت مجزا.
@@ -363,7 +363,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-SERVICE-GRNI-2114
 
 - **حساب/رویداد مرتبط:** 2114, 2101, 2103, 2110, 5103, 110807؛ موضوع: 2114 — بدهی خدمت تأییدشده؛ منع Posting بدون counterpart مجاز در R1
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — Migration-0045-COA-S4-FE20-2114, WP06-7C-v0.4, WP06-7B-v0.2-FE-20, MDG-ARCH-MASTER-001-v3.0.4-P22.
 - **تصمیم معتبر:** وضعیت `DesignAcceptedBlocked` — طراحی پذیرفته؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-SERVICE-GRNI-2114` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** ثبت خدمت واقعی، پذیرش، SupplierParty و تعهد پرداخت قابل اثبات؛ PO به‌تنهایی کافی نیست.؛ تعیین رویداد و counterpart با رعایت P-22 و بدون استفاده از 110807/5103 به‌عنوان fallback.؛ تکمیل FE-20، invoice settlement/credit note/reversal، Subledger و آزمون اتمیک قبل از هر Posting Release.
@@ -375,7 +375,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-REFUND-2115
 
 - **حساب/رویداد مرتبط:** 2115, 2107, 2105؛ موضوع: 2115 — پیشنهاد نقش Refund Payable بدون ایجاد/رزرو حساب
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — Migration-0045-COA-S4-CUSTOMER-REFUND-2115, WP06-7B-v0.2-FE-12, MDG-ARCH-MASTER-001-v3.0.4-FE-12.
 - **تصمیم معتبر:** وضعیت `CandidateNotCreated` — نامزد ایجادنشده؛ ایجاد حساب ممنوع تا تصمیم مستقل. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-REFUND-2115` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تصمیم مستقل مالک برای ایجاد/رزرو 2115 و تعیین Parent/Level/EffectiveFrom با منبع صریح.؛ تأیید قرارداد Treasury/Sales برای refund authorization، cash-vs-credit, success/failure, reversal و idempotency.؛ آزمون اتصال به فروش اصلی، سقف cumulative refund، عدم ایجاد وجه صرفاً از برگشت فیزیکی و تطبیق Subledger/GL.
@@ -387,7 +387,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-LANDED-COST-O39
 
 - **حساب/رویداد مرتبط:** 6104, 110801؛ موضوع: 6104 / P-12 / O-39 — عدم تعیین حد اهمیت ریالی بدون منبع
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — MDG-ARCH-MASTER-001-v3.0.4-P12, O-39, WP06-7B-v0.2-FE-15, WP06-7C-v0.4.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-LANDED-COST-O39` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل ماتریس نوع هزینه (حمل، بیمه، گمرک، کارمزد و سایر) با direct attribution و عدم تکرار هزینه داخل فاکتور.؛ تعیین Allocation Basis و CostLayer identity برای هر نوع هزینه و آزمون جمع/تخصیص/برگشت.؛ تعیین تکلیف حد اهمیت O-39 فقط از منبع معتبر یا تصمیم مستقل؛ تا آن زمان threshold ریالی تعریف نمی‌شود.
@@ -399,7 +399,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-PSP-110302
 
 - **حساب/رویداد مرتبط:** 110302, 1110؛ موضوع: 110302 — جداسازی مانده‌های بدهکار/بستانکار PSP و عدم خالص‌سازی
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — WP06-7C-v0.4, O-62, Migration-0046.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-PSP-110302` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل گزارش دوطرفه و reconciliation مستقل هر سمت به PSP Subledger و GL.؛ آزمون gross/net fee، settlement، chargeback، reversal و عدم دوباره‌شماری.
@@ -411,7 +411,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-P18-7101
 
 - **حساب/رویداد مرتبط:** 7101؛ موضوع: 7101 / P-18 — منع ایجاد حساب و اثر مالی تا احراز منبع تضمین چک
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — MDG-ARCH-MASTER-001-v3.0.4-P18, O-58.
 - **تصمیم معتبر:** وضعیت `CandidateNotCreated` — نامزد ایجادنشده؛ ایجاد حساب ممنوع تا تصمیم مستقل. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-P18-7101` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** بازیابی و پذیرش منبع معتبر P-18/COA و تعیین lifecycle، owner، Nature/NormalBalance و statement mapping.؛ آزمون مثبت/منفی جداسازی Cheque Instrument از Cash/AR/Exposure؛ تا آن زمان هیچ journal یا limit reduction.
@@ -423,7 +423,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-2110
 
 - **حساب/رویداد مرتبط:** 2110, 2103, 2114؛ موضوع: 2110 — نقش مستقل تأییدنشده؛ عدم جایگزینی 2114/2103
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — WP06-7C-v0.4, Migration-0046, WP06-7B-v0.2-FE-20.
 - **تصمیم معتبر:** وضعیت `PartiallyResolvedBlocked` — بخشی حل‌شده؛ موارد اجرایی باز. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-2110` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تعیین نمونه اقتصادی مستقل، منبع سند، زمان شناخت، طرف حساب و aging policy.؛ اثبات عدم هم‌پوشانی با AP invoice، goods GRNI و service GRNI و اخذ تصمیم مستقل مالک.
@@ -435,7 +435,7 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ### COA-REMAINING-POSTING-RELEASE-BOUNDARY
 
 - **حساب/رویداد مرتبط:** 110701, 1109, 2109, 2114, 3101, 3102, 3103, 3104, 3105, 4107, 5106, 4201, 4202, 4203, 6104؛ موضوع: 81 حساب / Manual / Automatic — تفکیک تکمیل سیاست از مجوز Posting
-- **منبع اول:** COA-STAGE1-REMAINING-ACTIVATION-OWNER-001 v1 — تصمیم مالک/سیاست مرتبط با این catalog.
+- **منبع اول:** `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md` و تصمیم تکمیلی مالک COA — منبع سیاستی/تطبیقی؛ بدون ایجاد مجوز Canonical یا Posting.
 - **منبع دوم:** `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs` — Migration-0058, Migration-0059, Migration-0060, Migration-0061, WP06-7B-v0.2, WP06-7D-v0.2.
 - **تصمیم معتبر:** وضعیت `PolicyResolvedCanonicalBlocked` — تصمیم سیاستی حل‌شده؛ Canonical/Posting مسدود. متن دقیق و غیرقابل‌تکثیر تصمیم در عضو `COA-REMAINING-POSTING-RELEASE-BOUNDARY` از Domain catalog مرجع است.
 - **اصلاح موردنیاز:** تکمیل 30 فیلد Canonical هر AccountDefinition و تمام شواهد required verified.؛ تکمیل FE↔COA↔Test traceability و zero orphan scan.؛ تأیید مستقل ناظر و Posting Release جداگانه برای هر کانال/دامنه.
@@ -567,6 +567,10 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 
 ## 8. Exact source paths
 
+- `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RESOLUTIONS-OWNER-001_v0.2.md`
+- `docs/modules/accounting/MDG-ACC-COA-CONFLICT-RECONCILIATION-ADDENDUM-001_v0.1.md`
+- `docs/architecture/MDG-ARCH-BASELINE-REGISTRATION-001_v1.3.md` (ثبت مرجعیت Architecture v3.0.4)
+- `docs/finance/workpapers/p4h/MDG-WP06-DOCUMENT-REGISTER-001_v2.1.md`
 - `src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs`
 - `src/Modules/Accounting/Domain/CoaStage1RemainingActivationDecisionCatalog.cs`
 - `src/Modules/Accounting/Domain/PostingMatrix/coa-7b-v2.json`
