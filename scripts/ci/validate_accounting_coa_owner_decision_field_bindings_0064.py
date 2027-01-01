@@ -65,9 +65,9 @@ def main() -> int:
             fail(f"Migration 0064 is missing the required invariant: {token}")
 
     forbidden_dml = re.compile(
-        r"(?im)^\\s*(?:INSERT\\s+INTO|UPDATE|DELETE\\s+FROM|TRUNCATE)\\s+"
+        r"(?im)^\s*(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM|TRUNCATE)\s+"
         r"accounting\\.(?:coa_account_canonical_field_evidence|coa_account_definitions|"
-        r"coa_owner_decision_field_bindings|coa_account_class_vocabulary)\\b"
+        r"coa_owner_decision_field_bindings|coa_account_class_vocabulary)\b"
     )
     if forbidden_dml.search(migration):
         fail("Migration 0064 must not seed evidence, mutate existing Canonical records, or create Owner approvals.")
@@ -79,7 +79,7 @@ def main() -> int:
         "AccountClass",
         "REFERENCE_ONLY",
         "latest immutable AccountDefinition version",
-        "exact SHA-pinned immutable source and locator",
+        "source locator is exact",
         "UPDATE",
         "DELETE",
         "TRUNCATE",
@@ -124,8 +124,8 @@ def main() -> int:
                 fail(f"{label} does not trigger on or reference {token}.")
     if "validate_accounting_coa_owner_decision_field_bindings_0064.py" not in persons_workflow:
         fail("Persons Module Gates must run the Migration 0064 static validator.")
-    if runner_path not in persons_workflow or proof_path not in persons_workflow:
-        fail("Persons Module Gates must execute the Migration 0064 PostgreSQL proof.")
+    if runner_path not in persons_workflow or proof_path not in runner:
+        fail("Persons Module Gates must execute the Migration 0064 PostgreSQL proof through the shared runner.")
     if "0064_accounting_coa_owner_decision_field_bindings.sql" not in windows_runner:
         fail("Windows PostgreSQL 18 runner is not wired to Migration 0064.")
     if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner or "55|64" not in windows_checksum:
