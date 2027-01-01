@@ -132,6 +132,12 @@ if "IPostingTaxMatrixCatalog, PostgresPostingTaxMatrixCatalog" not in registrati
 if "ChartOfAccounts/2.2" not in query_service or "ChartOfAccounts/2.2" not in client:
     fail("The COA HTTP contract must be versioned to 2.2 for Canonical v2.")
 
+line_contract = rule_domain.split("public sealed record PostingRuleDefinition", 1)[0]
+if "TaxMode" in line_contract or "TaxTreatment" in line_contract:
+    fail("PostingRuleLine must not contain event TaxMode or matrix-owned TaxTreatment.")
+if "HasVerifiedMatchingEntry" not in rule_domain or "financialEventTaxMode == 0" not in persistence:
+    fail("Tax execution must require a verified matching matrix entry and recheck event TaxMode transactionally.")
+
 if "TaxMode" in expected_fields or "TaxTreatment" in expected_fields:
     fail("Moved tax fields leaked back into the Canonical v2 field list.")
 if "A posting line carries Sequence, AccountCode, Side, ConditionId, AmountBasis" not in design or "It does **not** carry TaxMode." not in design:
