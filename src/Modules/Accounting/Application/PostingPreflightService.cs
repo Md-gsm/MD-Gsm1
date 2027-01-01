@@ -143,7 +143,7 @@ public sealed class PostingPreflightService(
         {
             if (rule.FinancialEventTaxMode == 0)
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxModeDisabled], rule.Version);
-            if (request.TaxMatrix is null || !request.TaxMatrix.AllowsTaxLine(request.EffectiveDate))
+            if (request.TaxMatrix is null || !request.TaxMatrix.IsVerifiedForDate(request.EffectiveDate))
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxMatrixNotVerified], rule.Version);
         }
 
