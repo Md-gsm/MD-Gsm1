@@ -389,7 +389,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         if (needsTax && financialEventTaxMode == 0)
             return false;
         if (!needsTax)
-            return request.TaxMatrix is null;
+            return true;
         if (request.TaxMatrix is null || !request.TaxMatrix.AllowsTaxLine(request.SourceEvent.EffectiveDate))
             return false;
 
