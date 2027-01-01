@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -119,14 +120,25 @@ def main() -> int:
     for version in ("0062", "0063", "0064"):
         if not re.search(rf"^\| {version} \|", migration_registry, re.M):
             fail(f"Migration registry row {version} is missing.")
-    row_62 = re.search(r"^\| 0062 \|([^\n]+)", migration_registry, re.M).group(1)
-    if "VERIFIED_DISPOSABLE" not in row_62:
-        fail("Migration 0062 must remain VERIFIED_DISPOSABLE in the current migration registry.")
-    for version in ("0063", "0064"):
-        row = re.search(rf"^\| {version} \|([^\n]+)", migration_registry, re.M).group(1)
-        if "AUTHORIZED_IN_PR" in row:
-            if f"FIN-MIGRATION-STATUS-0063-0064" not in registry:
-                fail(f"Stale Migration {version} status must be recorded in the Registry.")
+    for version, pr_number in (("0062", None), ("0063", "#333"), ("0064", "#336")):
+        row_match = re.search(rf"^\\| {version} \\|([^\\n]+)", migration_registry, re.M)
+        if row_match is None:
+            fail(f"Migration registry row {version} is missing.")
+        row = row_match.group(1)
+        if "VERIFIED_DISPOSABLE" not in row or "NO PRODUCTION APPLY" not in row:
+            fail(f"Migration {version} must be VERIFIED_DISPOSABLE and explicitly non-production.")
+        if pr_number and (pr_number not in row or "mrdeljoe4" not in row):
+            fail(f"Migration {version} must cite its merged PR and independent reviewer evidence.")
+
+    backup_path = "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt"
+    backup_meta_path = backup_path + ".meta.md"
+    backup = read(root, backup_path)
+    backup_meta = read(root, backup_meta_path)
+    source_digest = re.search(r"Source SHA-256: `([0-9a-f]{64})`", backup_meta)
+    if source_digest is None or hashlib.sha256(backup.encode("utf-8")).hexdigest() != source_digest.group(1):
+        fail("The immutable pre-change migration registry backup does not match its provenance SHA-256.")
+    if "RESOLVED — Migration Sequence Registry rows 0063/0064" not in registry:
+        fail("The Registry must close the 0063/0064 status finding only after exact-head evidence.")
 
     sql_0064 = read(root, "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql")
     proof_0064 = read(root, "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-owner-decision-field-bindings-0064-proof.sql")
