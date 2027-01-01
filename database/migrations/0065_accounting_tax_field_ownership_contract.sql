@@ -339,7 +339,7 @@ $contract_shape$;
 CREATE FUNCTION accounting.coa_domain_field_guard_current_contract_0065()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,accounting,pg_temp
-AS $
+AS $$
 DECLARE v_fields text[];
 BEGIN
     SELECT v.field_names INTO v_fields
@@ -355,7 +355,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER tr_coa_domain_field_current_contract_guard_0065
 BEFORE INSERT ON accounting.coa_account_canonical_field_evidence
 FOR EACH ROW EXECUTE FUNCTION accounting.coa_domain_field_guard_current_contract_0065();
@@ -471,7 +471,7 @@ CREATE UNIQUE INDEX uq_tax_matrix_entry_scope_effective_0065
 CREATE FUNCTION accounting.tax_matrix_entry_guard_insert_0065()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path=pg_catalog,accounting,pg_temp
-AS $
+AS $$
 DECLARE
     v_header_status text;
     v_header_from date;
@@ -526,7 +526,7 @@ BEGIN
     END IF;
     RETURN NEW;
 END;
-$;
+$$;
 
 CREATE TRIGGER tr_tax_matrix_entry_scope_guard_0065
 BEFORE INSERT ON accounting.tax_matrix_entries
