@@ -120,6 +120,7 @@ FILES=[
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyServiceTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/AccountClassVocabularyPostgresIntegrationTests.cs",
  "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py",
+  "tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs",
   "scripts/ci/validate_accounting_conflict_registry.py",
   "docs/modules/accounting/MDG-ACC-CONFLICT-REGISTRY-001_v0.1.md",
   "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt",
