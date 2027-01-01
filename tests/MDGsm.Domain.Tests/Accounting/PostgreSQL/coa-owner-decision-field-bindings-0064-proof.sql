@@ -166,11 +166,11 @@ BEGIN
             (v_catalog_version,v_source_id,'NOT-A-REAL-CONFLICT','110701',v_account_id,v_version,
              'AccountClass','"UNALLOWLISTED"'::jsonb,
              v_decision_ref,v_decision_version,v_decision_ref,v_decision_version,v_source_locator);
-    EXCEPTION WHEN foreign_key_violation THEN
-        v_rejected:=true;
+    EXCEPTION WHEN check_violation THEN
+        v_rejected:=position('conflict evidence row is missing' IN SQLERRM)>0;
     END;
     IF NOT v_rejected THEN
-        RAISE EXCEPTION 'Migration 0064 accepted a non-allowlisted ConflictId.';
+        RAISE EXCEPTION 'Migration 0064 did not reject the non-allowlisted ConflictId through the exact conflict-evidence guard.';
     END IF;
 
     -- UPDATE, DELETE and TRUNCATE are rejected by database triggers.
