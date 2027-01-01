@@ -131,7 +131,7 @@ public sealed class GenericPostingWriterTests
     public async Task Tax_policy_is_loaded_from_the_server_catalog_and_disabled_tax_blocks_posting()
     {
         var fixture = new Fixture(rule: AcceptedRule("FE-03") with { CreatesTaxLine = true });
-        fixture.TaxMatrices.Result = new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true);
+        fixture.TaxMatrices.Result = new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true, true);
         var writer = fixture.CreateWriter([new CopyingValidator("Sales")]);
 
         var result = await writer.PostAsync(fixture.Envelope());
@@ -294,7 +294,7 @@ public sealed class GenericPostingWriterTests
         };
         var source = Copy(fixture.Envelope(values));
         var policy = new TaxMatrixSnapshot(1, "VAT-2026-v1", "tax-matrix",
-            new DateOnly(2026, 1, 1), null, true);
+            new DateOnly(2026, 1, 1), null, true, true);
 
         var withoutPolicy = await Assert.ThrowsAsync<InvalidOperationException>(async () =>
             await calculator.CalculateAsync(rule, source, null, CancellationToken.None));
