@@ -215,10 +215,16 @@ BEGIN
         RAISE EXCEPTION 'Migration 0064 changed the fail-closed 81-account/39-event Posting boundary.';
     END IF;
 
-    IF has_table_privilege('public','accounting.coa_owner_decision_field_bindings','SELECT')
-       OR has_table_privilege('public','accounting.coa_owner_decision_field_bindings','INSERT')
-       OR has_table_privilege('public','accounting.coa_account_class_vocabulary','SELECT')
-       OR has_table_privilege('public','accounting.coa_account_class_vocabulary','INSERT') THEN
+    IF EXISTS (
+        SELECT 1
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid=c.relnamespace
+          CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+         WHERE n.nspname='accounting'
+           AND c.relname IN ('coa_owner_decision_field_bindings','coa_account_class_vocabulary')
+           AND a.grantee=0
+           AND a.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE','TRUNCATE')
+    ) THEN
         RAISE EXCEPTION 'Migration 0064 must not grant PUBLIC access to owner evidence or the class vocabulary.';
     END IF;
 END;
