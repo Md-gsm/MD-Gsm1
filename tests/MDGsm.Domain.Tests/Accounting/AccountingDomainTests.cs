@@ -288,18 +288,18 @@ public sealed class AccountingDomainTests
     [Trait("TestId", "MDG-ACC-POSTING-ML-001")]
     public async Task Posting_rule_accepts_multiple_conditional_debit_and_credit_lines()
     {
-        var rule = WithPostingLines(AcceptedRule("FE-03"),
+        var rule = WithPostingLines(AcceptedRule("FE-03") with { FinancialEventTaxMode = 1 },
             CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_NET_AMOUNT"),
             CreatePostingLine(2, "1102", PostingRuleLineSide.Debit, "IF_DISCOUNT_GRANTED", "DISCOUNT_AMOUNT"),
             CreatePostingLine(3, "4101", PostingRuleLineSide.Credit, "ALWAYS", "SOURCE_NET_AMOUNT"),
-            CreatePostingLine(4, "2101", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT", "VAT_MATRIX"));
+            CreatePostingLine(4, "2101", PostingRuleLineSide.Credit, "IF_TAX_APPLICABLE", "TAX_AMOUNT"));
         var accounts = new AccountCatalog([
             EligibleAccount("1101", Guid.CreateVersion7(), "FE-03"),
             EligibleAccount("1102", Guid.CreateVersion7(), "FE-03"),
             EligibleAccount("4101", Guid.CreateVersion7(), "FE-03", AccountNature.Revenue, AccountNormalBalance.Credit),
             EligibleAccount("2101", Guid.CreateVersion7(), "FE-03", AccountNature.Liability, AccountNormalBalance.Credit)
         ]);
-        var tax = new TaxPolicySnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true);
+        var tax = new TaxMatrixSnapshot(1, "VAT-MATRIX-2026-01", "tax-source", new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31), true);
         var service = new PostingPreflightService(new RuleCatalog(rule), accounts, new PeriodCatalog(OpenPeriod()));
         Assert.Equal(4, rule.Lines.Count);
         Assert.True(rule.HasCompleteLineDefinitions);
@@ -369,7 +369,7 @@ public sealed class AccountingDomainTests
             new PeriodCatalog(OpenPeriod()));
 
         var result = await service.EvaluateAsync(
-            new("FE-06", EffectiveDate, true, new TaxPolicySnapshot(0, null, null, null, null, false)));
+            new("FE-06", EffectiveDate, true, new TaxMatrixSnapshot(1, "VAT-TEST", "test-tax-source", new DateOnly(2026, 1, 1), null, true)));
 
         Assert.False(result.IsEligible);
         Assert.Contains(PostingBlockReason.TaxModeDisabled, result.BlockReasons);
@@ -393,16 +393,16 @@ public sealed class AccountingDomainTests
         Assert.Contains(PostingBlockReason.PostingLineAccountIneligible, result.BlockReasons);
     }
 
-    private static PostingRuleLine CreatePostingLine(int sequence, string accountCode, PostingRuleLineSide side, string conditionId, string amountBasis, string taxMode = "NONE")
+    private static PostingRuleLine CreatePostingLine(int sequence, string accountCode, PostingRuleLineSide side, string conditionId, string amountBasis)
     {
-        var line = new PostingRuleLine(sequence, accountCode, side, conditionId, amountBasis, taxMode, "NONE", "NOT_APPLICABLE", "NOT_APPLICABLE");
+        var line = new PostingRuleLine(sequence, accountCode, side, conditionId, amountBasis, "NONE", "NOT_APPLICABLE", "NOT_APPLICABLE");
         var evidence = PostingRuleLine.RequiredEvidenceFields.Select(field =>
         {
             var value = field switch
             {
                 "Sequence" => line.Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 "AccountCode" => line.AccountCode, "Side" => line.Side.ToString(), "ConditionId" => line.ConditionId,
-                "AmountBasis" => line.AmountBasis, "TaxMode" => line.TaxModeDefinition, "SubledgerUpdates" => line.SubledgerUpdates,
+                "AmountBasis" => line.AmountBasis, "SubledgerUpdates" => line.SubledgerUpdates,
                 "PartyEffect" => line.PartyEffect, "InventoryEffect" => line.InventoryEffect,
                 _ => throw new InvalidOperationException($"Unknown line evidence field {field}.")
             };
