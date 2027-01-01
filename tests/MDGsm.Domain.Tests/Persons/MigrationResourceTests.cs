@@ -156,9 +156,9 @@ public sealed class MigrationResourceTests
         var columns = row.Split('|');
         Assert.Equal("`" + migrationPath + "`", columns[2].Trim());
         Assert.Contains("VERIFIED_DISPOSABLE", columns[4], StringComparison.Ordinal);
-        Assert.Contains("PR #336", columns[4], StringComparison.Ordinal);
-        Assert.Contains("PR #337", columns[4], StringComparison.Ordinal);
-        Assert.Contains("mrdeljoe4", columns[4], StringComparison.Ordinal);
+        Assert.Contains("PR #336", columns[5], StringComparison.Ordinal);
+        Assert.Contains("PR #337", columns[5], StringComparison.Ordinal);
+        Assert.Contains("mrdeljoe4", columns[5], StringComparison.Ordinal);
         Assert.Contains("NO PRODUCTION APPLY", columns[4], StringComparison.Ordinal);
         Assert.DoesNotContain("AUTHORIZED_IN_PR", columns[4], StringComparison.Ordinal);
         Assert.DoesNotContain("SQL NOT AUTHORIZED", columns[4], StringComparison.Ordinal);
