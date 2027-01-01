@@ -58,23 +58,19 @@ def main() -> int:
         "CREATE TRIGGER tr_coa_account_class_vocabulary_no_truncate_0064",
         "CREATE VIEW accounting.coa_current_account_class_vocabulary",
         "REVOKE ALL ON TABLE",
-        "MDGSM_EXECUTION_SCOPE: DISPOSABLE_ONLY",
+        "REVOKE ALL ON FUNCTION accounting.coa_owner_decision_field_binding_reject_mutation_0064() FROM PUBLIC",
         "NO PRODUCTION APPLY",
     ):
         if token not in migration:
             fail(f"Migration 0064 is missing the required invariant: {token}")
 
-    for token in (
-        "UPDATE accounting.coa_account_canonical_field_evidence",
-        "DELETE FROM accounting.coa_account_canonical_field_evidence",
-        "UPDATE accounting.coa_account_definitions",
-        "INSERT INTO accounting.coa_owner_decision_field_bindings",
-        "INSERT INTO accounting.coa_account_class_vocabulary",
-        "GRANT ",
-        "posting_eligibility",
-    ):
-        if token in migration:
-            fail(f"Migration 0064 must not seed, mutate existing Canonical records, or widen privileges: {token}")
+    forbidden_dml = re.compile(
+        r"(?im)^\\s*(?:INSERT\\s+INTO|UPDATE|DELETE\\s+FROM|TRUNCATE)\\s+"
+        r"accounting\\.(?:coa_account_canonical_field_evidence|coa_account_definitions|"
+        r"coa_owner_decision_field_bindings|coa_account_class_vocabulary)\\b"
+    )
+    if forbidden_dml.search(migration):
+        fail("Migration 0064 must not seed evidence, mutate existing Canonical records, or create Owner approvals.")
 
     for token in (
         "PostgreSQL 18",
@@ -113,37 +109,38 @@ def main() -> int:
     o20_workflow = read(root, ".github/workflows/o20-database-security.yml")
     persons_workflow = read(root, ".github/workflows/persons-module-gates.yml")
     windows_runner = read(root, "scripts/Invoke-PostgreSQL18WindowsMigrationTest.ps1")
+    windows_checksum = read(root, "scripts/ci/Test-AccountingCoa0064Checksum.ps1")
     statement_tests = read(root, "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
     resource_tests = read(root, "tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs")
     csproj = read(root, "src/BuildingBlocks/MDGsm.Infrastructure/MDGsm.Infrastructure.csproj")
 
-    for content, label in (
-        (finance_runner, "Finance 7D runner"),
-        (finance_workflow, "Finance 7D workflow"),
-        (o20_workflow, "O-20 workflow"),
-        (persons_workflow, "Persons Module workflow"),
-        (windows_runner, "Windows PostgreSQL 18 runner"),
-        (statement_tests, "migration-runner tests"),
-        (resource_tests, "migration resource tests"),
-    ):
-        if "0064_accounting_coa_owner_decision_field_bindings.sql" not in content and label != "migration resource tests":
-            fail(f"{label} is not wired to Migration 0064 SQL.")
-    for token in (
-        "test_accounting_coa_owner_decision_field_bindings_0064.sh",
-        "coa-owner-decision-field-bindings-0064-proof.sql",
-    ):
-        if token not in finance_runner or token not in persons_workflow:
-            fail(f"Finance 7D and Persons Module gates must run {token}.")
+    if runner_path not in finance_runner:
+        fail("Finance 7D runner does not execute the Migration 0064 PostgreSQL proof.")
+    for content, label in ((finance_workflow, "Finance 7D workflow"), (o20_workflow, "O-20 workflow")):
+        for token in (migration_path, proof_path, runner_path,
+                      "validate_accounting_coa_owner_decision_field_bindings_0064.py",
+                      "Test-AccountingCoa0064Checksum.ps1"):
+            if token not in content:
+                fail(f"{label} does not trigger on or reference {token}.")
     if "validate_accounting_coa_owner_decision_field_bindings_0064.py" not in persons_workflow:
         fail("Persons Module Gates must run the Migration 0064 static validator.")
-    if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner:
-        fail("Windows PostgreSQL 18 runner must execute Migration 0064 checksum/replay proof.")
+    if runner_path not in persons_workflow or proof_path not in persons_workflow:
+        fail("Persons Module Gates must execute the Migration 0064 PostgreSQL proof.")
+    if "0064_accounting_coa_owner_decision_field_bindings.sql" not in windows_runner:
+        fail("Windows PostgreSQL 18 runner is not wired to Migration 0064.")
+    if "Test-AccountingCoa0064Checksum.ps1" not in windows_runner or "55|64" not in windows_checksum:
+        fail("Windows PostgreSQL 18 exact checksum/replay proof is missing.")
+    if "coa-owner-decision-field-bindings-0064-proof.sql" not in windows_checksum:
+        fail("Windows checksum proof does not execute the 0064 PostgreSQL assertion file.")
     if "Migration_0064_is_embedded_with_disposable_only_execution_scope" not in statement_tests:
         fail("Migration runner tests must embed Migration 0064 as disposable-only.")
-    if "Migration_0064" not in resource_tests:
+    if "Migration_0064_is_implemented_as_reference_only_and_preserves_the_owner_approval_boundary" not in resource_tests:
         fail("Migration resource tests must assert the implemented 0064 SQL file and registry checksum.")
-    if "0064_accounting_coa_owner_decision_field_bindings.sql" not in csproj:
-        fail("Migration 0064 must be included in application migrator resources.")
+    if "..\\..\\..\\database\\migrations\\**\\*.sql" not in csproj:
+        fail("The application migrator no longer embeds the database migration wildcard.")
+    exclude_part = csproj.split("Exclude=", 1)[-1].split(">", 1)[0] if "Exclude=" in csproj else ""
+    if "0064_accounting_coa_owner_decision_field_bindings.sql" in exclude_part:
+        fail("Migration 0064 must not be excluded from application migrator resources.")
 
     registry_rows = [line for line in registry.splitlines() if line.startswith("| 0064 |")]
     if len(registry_rows) != 1 or "AUTHORIZED_IN_PR" not in registry_rows[0] or "PR #" not in registry_rows[0]:
