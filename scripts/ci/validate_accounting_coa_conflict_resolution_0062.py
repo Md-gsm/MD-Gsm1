@@ -12,6 +12,7 @@ from pathlib import Path
 EXPECTED = {
     "primary": {
         "path": "src/Modules/Accounting/Domain/CoaStage1ConflictResolution.cs",
+        "snapshot_path": "docs/modules/accounting/sources/MDG-COA-STAGE1-CONFLICT-RESOLUTION-PRIMARY-001_v1.0.cs.txt",
         "sha256": "8dc4eafbba9c890649a282c90389bf742c71ee745a4ad204212a1e8f34d44a7c",
         "blob": "682a3796edd3421041255913c8a517994173b387",
         "decision": "COA-STAGE1-CONFLICT-RESOLUTION-OWNER-001",
@@ -196,7 +197,7 @@ def main() -> int:
     migration_scope_tests = read("tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs")
     posting_matrix_gate = read("scripts/ci/validate_accounting_posting_matrix_0047.py")
     manual_journal_gate = read("scripts/ci/validate_accounting_manual_journal_0059.py")
-    domain_primary = read(EXPECTED["primary"]["path"])
+    domain_primary = read(EXPECTED["primary"]["snapshot_path"])
     domain_supplemental = read(EXPECTED["supplemental"]["path"])
 
     parsed = {
@@ -204,7 +205,7 @@ def main() -> int:
         "supplemental": parse_domain_catalog(domain_supplemental, "supplemental Domain catalog"),
     }
     for key, spec in EXPECTED.items():
-        source_path = spec["path"]
+        source_path = spec.get("snapshot_path", spec["path"])
         owner_path = spec["owner_path"]
         if sha256(source_path) != spec["sha256"] or git_blob_sha(source_path) != spec["blob"]:
             fail(f"{source_path} changed from the exact version pinned by the reservation.")
@@ -584,6 +585,7 @@ def main() -> int:
     required_files = [
         MIGRATION, PROOF, LINUX, WINDOWS_CHECKSUM, WINDOWS_CONCURRENCY,
         "scripts/ci/validate_accounting_coa_conflict_resolution_0062.py",
+        EXPECTED["primary"]["snapshot_path"],
         ".github/workflows/persons-module-gates.yml",
         ".github/workflows/windows-preview-installer.yml",
         "installer/Provision-MDGsmCentralDatabase.ps1",
