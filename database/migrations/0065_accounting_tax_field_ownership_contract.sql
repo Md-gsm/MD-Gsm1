@@ -416,6 +416,9 @@ CREATE TABLE accounting.tax_matrix_entries (
     rate_numerator numeric(20,0),
     rate_denominator numeric(20,0),
     exemption_code text,
+    tax_line_required boolean NOT NULL,
+    calculation_base text,
+    rounding_mode text,
     effective_from date NOT NULL,
     effective_to date,
     legal_source_reference text NOT NULL CHECK (btrim(legal_source_reference)<>'' AND legal_source_reference=btrim(legal_source_reference)),
@@ -428,7 +431,18 @@ CREATE TABLE accounting.tax_matrix_entries (
     FOREIGN KEY (organization_id,matrix_version,matrix_version_number)
         REFERENCES accounting.tax_matrix_versions(organization_id,matrix_version,version) ON DELETE RESTRICT,
     CHECK ((rate_numerator IS NULL)=(rate_denominator IS NULL)),
-    CHECK (rate_numerator IS NULL OR (rate_numerator>=0 AND rate_denominator>0)),
+    CHECK (
+        (tax_line_required IS TRUE
+            AND rate_numerator IS NOT NULL AND rate_numerator>0 AND rate_denominator>0
+            AND exemption_code IS NULL
+            AND calculation_base IN ('SOURCE_AMOUNT','NET_AMOUNT','GROSS_AMOUNT')
+            AND rounding_mode IN ('FLOOR','CEILING','HALF_UP'))
+        OR
+        (tax_line_required IS FALSE
+            AND rate_numerator IS NULL AND rate_denominator IS NULL
+            AND exemption_code IS NOT NULL AND btrim(exemption_code)<>''
+            AND calculation_base IS NULL AND rounding_mode IS NULL)
+    ),
     CHECK (effective_to IS NULL OR effective_to>=effective_from),
     CHECK (isfinite(effective_from)),
     CHECK (effective_to IS NULL OR isfinite(effective_to)),
