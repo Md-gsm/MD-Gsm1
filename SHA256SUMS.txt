@@ -1743,3 +1743,5 @@ bd40a98f17a8394be16d2ed471d5c9240f2fa8bbe49972d4421c2dce9a457f05  tools/MDGsm.Su
 463afb14d742977152d610d89b2a7b7445017bfc42f32251ce2ce12ca96a7010  docs/modules/accounting/MDG-ACC-TAX-FIELD-OWNERSHIP-0065-RESERVATION-001_v0.1.md
 83f8d3607ef35e8bfdca96bd434cc18fded77ca02805d2f83780181215ac8c86  database/migrations/0065_accounting_tax_field_ownership_contract.sql
 01dd6d29ca7b6d67c0f07892e65c9eb7a5aeee2effb395cd3c4abed0a022a8be  docs/modules/accounting/sources/MDG-ACC-TAX-FIELD-OWNERSHIP-DECISIONS-001_v1.0.md
+6a2b40b101afd65af4078a56742de574c636eec93b2b85cb74267e6e46c98d95  docs/modules/accounting/MDG-ACC-POSTING-MULTILINE-DESIGN-001_v0.2.md
+df0c322bee9c4ecbef692a298b3caf7caabb149e703ce8ef21b65253b12fc644  docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.3.md
