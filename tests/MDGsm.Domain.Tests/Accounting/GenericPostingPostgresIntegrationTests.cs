@@ -66,10 +66,23 @@ public sealed class GenericPostingPostgresIntegrationTests
         var acceptedRule = await rules.FindAsync(eventCode, new DateOnly(2026, 1, 1), CancellationToken.None);
         Assert.Null(acceptedRule);
 
-        var taxPolicies = new PostgresPostingTaxPolicyCatalog(dataSource);
-        var taxPolicy = await taxPolicies.FindForOrganizationAsync(
-            Guid.CreateVersion7(), new DateOnly(2026, 1, 1), CancellationToken.None);
-        Assert.Null(taxPolicy);
+        var taxMatrices = new PostgresPostingTaxMatrixCatalog(dataSource);
+        var validatedSourceEvent = new ValidatedPostingSourceEvent(
+            "Sales", "sale-document-001", "sale-event-001", "SALE_FINALIZED",
+            eventCode, "1", Guid.CreateVersion7(), Guid.CreateVersion7(),
+            new DateOnly(2026, 1, 1), true, new string('a', 64),
+            "test-source-evidence", "test-actor", "test-audit-correlation",
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["amount_irr"] = "100",
+                ["net_amount_irr"] = "100",
+                ["tax_item_service_classification"] = "GENERAL_GOODS",
+                ["tax_taxpayer_status"] = "REGISTERED",
+                ["tax_jurisdiction_code"] = "IR"
+            });
+        var taxMatrix = await taxMatrices.FindForOrganizationAsync(
+            validatedSourceEvent, CancellationToken.None);
+        Assert.Null(taxMatrix);
 
         var accounts = new PostgresAccountCatalog(dataSource);
         var account = await accounts.FindByCodeAsync(accountCode, CancellationToken.None);
