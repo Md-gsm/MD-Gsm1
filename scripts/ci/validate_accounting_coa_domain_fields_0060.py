@@ -282,14 +282,14 @@ for path in (
     if "INSERT INTO accounting.coa_account_canonical_field_evidence" not in body:
         fail(f"{path} must append all 30 fields to its new definition version.")
 
-if "55|65" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
-    fail("Linux Migration 0060 runner is not pinned to migration history 55|65 and the exact PostgreSQL proof.")
+if "56|65" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
+    fail("Linux Migration 0060 runner is not pinned to migration history 56|65 and the exact PostgreSQL proof.")
 if "validate_accounting_coa_domain_fields_0060.py" not in runner:
     fail("Linux runner must execute the Migration 0060 static validator.")
 if "coa-domain-field-evidence-0060-proof.sql" not in windows_runner or "Test-AccountingCoa0060Checksum.ps1" not in windows_runner:
     fail("Windows PostgreSQL runner must execute Migration 0060 proof and checksum/replay rejection.")
-if "55|65" not in windows_checksum or "migration_version=60" not in windows_checksum:
-    fail("Windows Migration 0060 checksum verifier must require 55|65 and version 60.")
+if "56|65" not in windows_checksum or "migration_version=60" not in windows_checksum:
+    fail("Windows Migration 0060 checksum verifier must require 56|65 and version 60.")
 if "test_accounting_coa_domain_fields_0060.sh" not in finance_runner:
     fail("Finance 7D runner must execute the new Domain evidence PostgreSQL proof.")
 for workflow_name, workflow in (
