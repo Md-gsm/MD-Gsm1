@@ -163,11 +163,11 @@ public sealed record PostingRuleDefinition(
 }
 
 public sealed record TaxMatrixSnapshot(int Version, string? MatrixVersion, string? SourceReference,
-    DateOnly? EffectiveFrom, DateOnly? EffectiveTo, bool SpecialistApproved)
+    DateOnly? EffectiveFrom, DateOnly? EffectiveTo, bool SpecialistApproved, bool HasVerifiedMatchingEntry)
 {
     public bool AllowsTaxLine(DateOnly date) =>
         Version > 0 && !string.IsNullOrWhiteSpace(MatrixVersion) &&
         !string.IsNullOrWhiteSpace(SourceReference) && EffectiveFrom.HasValue &&
         date >= EffectiveFrom.Value && (!EffectiveTo.HasValue || date <= EffectiveTo.Value) &&
-        SpecialistApproved;
+        SpecialistApproved && HasVerifiedMatchingEntry;
 }
