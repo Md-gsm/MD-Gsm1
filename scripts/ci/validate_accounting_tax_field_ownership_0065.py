@@ -38,6 +38,7 @@ persistence = read("src/Modules/Accounting/Infrastructure/PostgresGenericPosting
 registration = read("src/Modules/Accounting/Infrastructure/AccountingPostgresPersistenceRegistration.cs")
 query_service = read("src/Modules/Accounting/Application/ChartOfAccountsQueryService.cs")
 client = read("src/Host/Client/ChartOfAccountsApiClient.cs")
+proof = read("tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/tax-field-ownership-0065-proof.sql")
 design = read("docs/modules/accounting/MDG-ACC-POSTING-MULTILINE-DESIGN-001_v0.2.md")
 seven_d = read("docs/finance/workpapers/p4h/7d/WP06-P4H-7D-TEST-REGISTRY-001_v0.3.md")
 
@@ -139,6 +140,8 @@ if "TaxMode" in line_contract or "TaxTreatment" in line_contract:
 if "HasVerifiedMatchingEntry" not in rule_domain or "financialEventTaxMode == 0" not in persistence:
     fail("Tax execution must require a verified matching matrix entry and recheck event TaxMode transactionally.")
 
+if "v_historical_fields<>2550" not in proof or "v_current_definition_fields<>2430" not in proof:
+    fail("PostgreSQL proof must preserve all 2,550 historical rows and verify 2,430 current-definition rows.")
 if "TaxMode" in expected_fields or "TaxTreatment" in expected_fields:
     fail("Moved tax fields leaked back into the Canonical v2 field list.")
 if "A posting line carries Sequence, AccountCode, Side, ConditionId, AmountBasis" not in design or "It does **not** carry TaxMode." not in design:
