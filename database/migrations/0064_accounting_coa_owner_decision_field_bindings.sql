@@ -282,6 +282,8 @@ SET search_path=pg_catalog,accounting,pg_temp
 AS $function$
 DECLARE
     v_decision_status text;
+    v_decision_sha char(64);
+    v_decision_blob char(40);
     v_source_status text;
     v_source_sha char(64);
     v_source_blob char(40);
@@ -299,12 +301,15 @@ BEGIN
             USING ERRCODE='23514';
     END IF;
 
-    SELECT d.evidence_status INTO v_decision_status
+    SELECT d.evidence_status,d.source_sha256,d.source_blob_sha
+      INTO v_decision_status,v_decision_sha,v_decision_blob
       FROM accounting.coa_decision_evidence d
      WHERE d.decision_ref=NEW.decision_ref AND d.decision_version=NEW.decision_version
      FOR KEY SHARE;
-    IF NOT FOUND OR (NEW.vocabulary_status='APPROVED' AND v_decision_status<>'OWNER_DECISION_RECORDED') THEN
-        RAISE EXCEPTION 'An APPROVED AccountClass requires exact OWNER_DECISION_RECORDED evidence; proposal-only rows remain non-assignable.'
+    IF NOT FOUND
+       OR (NEW.vocabulary_status='APPROVED' AND v_decision_status<>'OWNER_DECISION_RECORDED')
+       OR (NEW.vocabulary_status='APPROVED' AND (v_decision_sha IS NULL OR v_decision_blob IS NULL)) THEN
+        RAISE EXCEPTION 'An APPROVED AccountClass requires exact SHA-pinned OWNER_DECISION_RECORDED evidence; proposal-only rows remain non-assignable.'
             USING ERRCODE='23514';
     END IF;
 
@@ -358,6 +363,7 @@ REVOKE ALL ON TABLE
 FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_owner_decision_field_binding_guard_0064() FROM PUBLIC;
 REVOKE ALL ON FUNCTION accounting.coa_account_class_vocabulary_guard_0064() FROM PUBLIC;
+REVOKE ALL ON FUNCTION accounting.coa_owner_decision_field_binding_reject_mutation_0064() FROM PUBLIC;
 
 DO $postconditions$
 BEGIN
