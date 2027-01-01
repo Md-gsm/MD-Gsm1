@@ -145,4 +145,4 @@ if "A posting line carries Sequence, AccountCode, Side, ConditionId, AmountBasis
 if "MDG-FIN-TAX-0065-001" not in seven_d or "MDG-FIN-TAX-0065-006" not in seven_d:
     fail("Finance 7D must include the Migration 0065 ownership and historical-preservation acceptance cases.")
 
-print("PASS: Migration 0065 decision pins, 81x28 current projection, 81x30 historical preservation, event-owned TaxMode=0, empty versioned Tax Matrix, Domain/API and transactional fail-closed guards.")
+print("PASS: Migration 0065 decision pins, 81x28 current projection, 2,550 historical rows and 2,430 current-definition rows, event-owned TaxMode=0, empty versioned Tax Matrix, Domain/API and transactional fail-closed guards.")
