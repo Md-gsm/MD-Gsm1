@@ -9,7 +9,7 @@
 | تاریخ درخواست | 2027-01-01 |
 | Custody / Migration registry | WG-0 |
 | مالک داده و schema | Accounting |
-| وضعیت | WG-0 FORMAL RESERVATION REQUESTED — SQL NOT AUTHORIZED |
+| وضعیت | WG-0 APPROVED — RESERVED; SQL NOT AUTHORIZED |
 | Issue اصلی | #330 |
 | Issue وابسته و مستقل | #331 — TaxMode / TaxTreatment ownership |
 | Issue مستقل پذیرش | #332 — چهار مانع cross-module در Finance 7D |
@@ -87,6 +87,17 @@ PostgreSQL 18 disposable proof روی Linux و Windows باید شامل موا�
 
 ## 5. وضعیت مجوز
 
-این PR صرفاً درخواست رسمی رزرو WG-0 است. هیچ SQL، DDL، seed، تغییر schema یا تغییر اجرایی Domain مجاز نیست. پس از ادغام رزرو، پیاده‌سازی باید در PR مستقل و پس از دستور صریح Product Owner برای همین دامنه، با PostgreSQL 18 disposable proof روی exact PR HEAD انجام شود.
+رزرو رسمی WG-0 برای شماره 0064 و مسیر فوق در PR #334 انجام شد. ناظر مستقل `mrdeljoe4` روی HEAD دقیق `192d4c89750a67eff846c516157f56e0557efb49` وضعیت GitHub review را `APPROVED` ثبت کرد (review ID `6582137593`، زمان `2027-01-01T08:18:39Z`)؛ سپس PR #334 در `2027-01-01T08:19:21Z` با commit `bf51b0612cda5a3e8f4ec7c570c1edeccff66bff` در `main` ادغام شد. رزرو رسمی فقط شماره و مسیر را تثبیت می‌کند؛ هیچ SQL، DDL، seed، تغییر schema یا تغییر اجرایی Domain را مجاز نمی‌کند. اجرای پیاده‌سازی فقط در PR مستقل و تحت دستور صریح Product Owner برای همین دامنه، با PostgreSQL 18 disposable proof روی exact PR HEAD انجام می‌شود.
 
 رزرو یا پیاده‌سازی آینده به معنی تکمیل Canonical، فعال‌سازی حساب، مجوز ثبت سند یا Posting Release نیست.
+
+
+## 6. ثبت تصمیم رسمی WG-0
+
+- وضعیت: **APPROVED — RESERVED — SQL NOT AUTHORIZED**.
+- تصمیم‌گیر مستقل: `mrdeljoe4`.
+- Review: [PR #334 approval 6582137593](https://github.com/Md-gsm/MD-Gsm1/pull/334#pullrequestreview-6582137593).
+- HEAD تأییدشده: `192d4c89750a67eff846c516157f56e0557efb49`.
+- Merge commit در main: `bf51b0612cda5a3e8f4ec7c570c1edeccff66bff`.
+- این تصمیم صرفاً رزرو سراسری شماره و مسیر است؛ مجوز پیاده‌سازی SQL/DDL یا مجوز Posting/Production نیست.
+- اصلاح وضعیت رجیستری و checksum در PR #335 انجام می‌شود.
