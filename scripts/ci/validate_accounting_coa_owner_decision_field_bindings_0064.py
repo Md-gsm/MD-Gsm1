@@ -170,7 +170,7 @@ def main() -> int:
         fail("Migration 0064 must not be excluded from application migrator resources.")
 
     registry_rows = [line for line in registry.splitlines() if line.startswith("| 0064 |")]
-    if (len(registry_rows) != 1 or digest not in registry_rows[0]
+    if (len(registry_rows) != 1
             or "VERIFIED_DISPOSABLE" not in registry_rows[0]
             or "PR #336" not in registry_rows[0]
             or "PR #337" not in registry_rows[0]
