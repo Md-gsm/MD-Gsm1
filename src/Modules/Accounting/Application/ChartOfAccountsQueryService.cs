@@ -116,8 +116,6 @@ public sealed class ChartOfAccountsQueryService(IChartOfAccountsQueryStore store
         "EffectiveTo",
         "SubledgerType",
         "FinancialEventEligibility",
-        "TaxMode",
-        "TaxTreatment",
         "RecognitionGate",
         "ReconciliationPolicy",
         "AgingPolicy",
