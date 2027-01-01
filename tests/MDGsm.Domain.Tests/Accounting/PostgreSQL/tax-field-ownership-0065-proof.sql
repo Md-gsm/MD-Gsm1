@@ -124,13 +124,14 @@ VALUES
 INSERT INTO accounting.tax_matrix_entries
     (organization_id,matrix_version,matrix_version_number,entry_version,
      item_service_classification,taxpayer_status,jurisdiction_code,tax_treatment,
-     rate_numerator,rate_denominator,exemption_code,effective_from,effective_to,
-     legal_source_reference,legal_source_sha256,legal_source_blob_sha,source_locator,entry_status)
+     rate_numerator,rate_denominator,exemption_code,tax_line_required,calculation_base,rounding_mode,
+     effective_from,effective_to,legal_source_reference,legal_source_sha256,legal_source_blob_sha,
+     source_locator,entry_status)
 VALUES
     ('00000000-0000-7000-8000-000000000065','TEST-MATRIX-0065',1,1,
      'TEST-CLASSIFICATION','TEST-TAXPAYER','TEST-JURISDICTION','TEST-TREATMENT',
-     NULL,NULL,NULL,DATE '2027-01-01',NULL,'test-only legal source',
-     repeat('a',64),repeat('b',40),'disposable proof only','DRAFT');
+     NULL,NULL,'TEST-EXEMPTION',FALSE,NULL,NULL,DATE '2027-01-01',NULL,
+     'test-only legal source',repeat('a',64),repeat('b',40),'disposable proof only','DRAFT');
 
 DO $append_only$
 BEGIN
