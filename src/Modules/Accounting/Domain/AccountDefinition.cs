@@ -103,8 +103,6 @@ public sealed record CanonicalAccountAttributes(
     int? Level,
     string? AccountClass,
     string? SubledgerType,
-    int? TaxMode,
-    string? TaxTreatment,
     string? RecognitionGate,
     string? ReconciliationPolicy,
     string? AgingPolicy,
@@ -124,7 +122,7 @@ public sealed record CanonicalAccountAttributes(
         "AccountId", "AccountCode", "TitleFa", "TitleEn", "ParentAccountId", "Level",
         "AccountClass", "Nature", "NormalBalance", "Postable", "DirectPostingAllowed",
         "Status", "EffectiveFrom", "EffectiveTo", "SubledgerType", "FinancialEventEligibility",
-        "TaxMode", "TaxTreatment", "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
+        "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
         "StatementMapping", "SourceReference", "DecisionReference", "ChangeRequestReference",
         "DefinitionVersion", "AuditReference", "TaxModeConstraint", "RecognitionRule", "Dimensions"
     ];
@@ -133,8 +131,8 @@ public sealed record CanonicalAccountAttributes(
     [
         "AccountId", "AccountCode", "TitleFa", "Level", "AccountClass",
         "Postable", "DirectPostingAllowed", "Status",
-        "EffectiveFrom", "SubledgerType", "FinancialEventEligibility", "TaxMode",
-        "TaxTreatment", "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
+        "EffectiveFrom", "SubledgerType", "FinancialEventEligibility",
+        "RecognitionGate", "ReconciliationPolicy", "AgingPolicy",
         "StatementMapping", "SourceReference", "DecisionReference", "DefinitionVersion", "AuditReference"
     ];
 
@@ -171,8 +169,6 @@ public sealed record CanonicalAccountAttributes(
         "EffectiveTo" => account.EffectiveTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         "SubledgerType" => SubledgerType,
         "FinancialEventEligibility" => FormatFinancialEventEligibility(account),
-        "TaxMode" => TaxMode?.ToString(CultureInfo.InvariantCulture),
-        "TaxTreatment" => TaxTreatment,
         "RecognitionGate" => RecognitionGate,
         "ReconciliationPolicy" => ReconciliationPolicy,
         "AgingPolicy" => AgingPolicy,

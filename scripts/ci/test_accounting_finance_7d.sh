@@ -97,6 +97,7 @@ python3 scripts/ci/run_finance_7d_acceptance.py --repo-root "$root" --database "
 bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
 # Migration 0064 persists exact Owner-decision field bindings and proves they cannot promote Canonical evidence.
 bash scripts/ci/test_accounting_coa_owner_decision_field_bindings_0064.sh
+bash scripts/ci/test_accounting_tax_field_ownership_0065.sh
 
 # Manual Journal proof runs last: its concurrency fixture is committed only to this
 # marked disposable database after all baseline Accounting/Finance acceptance gates.

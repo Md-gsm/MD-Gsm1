@@ -49,7 +49,7 @@ persons_workflow = read(".github/workflows/persons-module-gates.yml")
 registry = read("docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")
 manifest = read("SHA256SUMS.txt")
 
-required_fields = [
+historical_fields = [
     "AccountId", "AccountCode", "TitleFa", "TitleEn", "ParentAccountId", "Level",
     "AccountClass", "Nature", "NormalBalance", "Postable", "DirectPostingAllowed",
     "Status", "EffectiveFrom", "EffectiveTo", "SubledgerType", "FinancialEventEligibility",
@@ -57,13 +57,15 @@ required_fields = [
     "StatementMapping", "SourceReference", "DecisionReference", "ChangeRequestReference",
     "DefinitionVersion", "AuditReference", "TaxModeConstraint", "RecognitionRule", "Dimensions",
 ]
-required_verified = [
+historical_required_verified = [
     "AccountId", "AccountCode", "TitleFa", "Level", "AccountClass",
     "Postable", "DirectPostingAllowed", "Status", "EffectiveFrom", "SubledgerType",
     "FinancialEventEligibility", "TaxMode", "TaxTreatment", "RecognitionGate",
     "ReconciliationPolicy", "AgingPolicy", "StatementMapping", "SourceReference",
     "DecisionReference", "DefinitionVersion", "AuditReference",
 ]
+required_fields = [field for field in historical_fields if field not in {"TaxMode", "TaxTreatment"}]
+required_verified = [field for field in historical_required_verified if field not in {"TaxMode", "TaxTreatment"}]
 
 def extract_csharp_list(source: str, marker: str) -> list[str]:
     try:
@@ -82,8 +84,8 @@ field_table = migration.split(
     "CREATE TABLE accounting.coa_account_canonical_field_evidence", 1
 )[1].split(");", 1)[0]
 sql_fields = re.findall(r"'([A-Za-z][A-Za-z0-9]+)'", field_table.split("field_name IN (", 1)[1].split(")", 1)[0])
-if sql_fields != required_fields:
-    fail("Migration 0060 table must enforce the exact, ordered 30-field Domain contract.")
+if sql_fields != historical_fields:
+    fail("Migration 0060 must retain the exact, ordered historical 30-field contract.")
 
 manual_helper = migration.split(
     "CREATE FUNCTION accounting.manual_journal_assert_domain_canonical_fields(", 1
@@ -99,10 +101,10 @@ if len(helper_value_blocks) != 2:
     fail("Manual ALLOW helper must declare separate exact 30-field and 21-RequiredVerified membership sets.")
 helper_all_fields = re.findall(r"\('([A-Za-z][A-Za-z0-9]+)'\)", helper_value_blocks[0])
 helper_verified_fields = re.findall(r"\('([A-Za-z][A-Za-z0-9]+)'\)", helper_value_blocks[1])
-if helper_all_fields != required_fields:
-    fail("Manual ALLOW helper's complete-field membership differs from the Domain's exact 30 fields.")
-if helper_verified_fields != required_verified:
-    fail("Manual ALLOW helper's RequiredVerified membership differs from the Domain's exact 21 fields.")
+if helper_all_fields != historical_fields:
+    fail("Migration 0060 historical Manual ALLOW helper must retain the exact 30-field membership set.")
+if helper_verified_fields != historical_required_verified:
+    fail("Migration 0060 historical Manual ALLOW helper must retain the exact 21-field RequiredVerified set.")
 
 normalized_helper = " ".join(manual_helper.split())
 conditional_guard = (
@@ -138,7 +140,7 @@ field_source_attributes = {
     "AuditReference": "audit_reference",
 }
 unbacked_fields = [field for field in required_fields if field not in expected_definition_backed]
-if unbacked_fields != list(field_source_attributes):
+if [field for field in historical_fields if field not in expected_definition_backed] != list(field_source_attributes):
     fail("Migration 0060 non-definition-backed fields differ from the explicit field-source map.")
 
 for token in (
@@ -243,27 +245,27 @@ if "EffectiveFrom" not in migration or "FinancialEventEligibility" not in migrat
 if ("v_bad_evidence_groups" not in proof or
         "v_orphaned_evidence_versions" not in proof or
         "v_persisted_evidence_rows<v_rows" not in proof):
-    fail("PostgreSQL proof must validate all append-only 30-field history groups while keeping the current 81x30 projection exact.")
+    fail("PostgreSQL proof must validate all append-only 30-field history groups while keeping the current 81x28 projection exact.")
 
-if "ChartOfAccounts/2.1" not in service or "RequiredCanonicalFields" not in service:
-    fail("Server COA query service must emit ChartOfAccounts/2.1 and validate all 30 fields.")
+if "ChartOfAccounts/2.2" not in service or "RequiredCanonicalFields" not in service:
+    fail("Server COA query service must emit ChartOfAccounts/2.2 and validate all 28 current fields.")
 if "CanonicalFields" not in contracts or "ChartOfAccountsCanonicalFieldEvidenceDto" not in contracts:
-    fail("Accounting server contract must expose 30-field evidence.")
+    fail("Accounting server contract must expose 28-field evidence.")
 if "CanonicalFields" not in client_models or "ChartOfAccountsCanonicalFieldEvidenceDto" not in client_models:
-    fail("HTTP client wire model must expose 30-field evidence.")
+    fail("HTTP client wire model must expose 28-field evidence.")
 if "canonical_field_evidence::text" not in store or "reader.GetString(81)" not in store or "canonicalFields" not in store:
-    fail("PostgreSQL Query Store must read the appended 30-field payload through the single Runtime view.")
-if "ChartOfAccounts/2.1" not in client or "ExpectedCanonicalFields" not in client:
-    fail("HTTP client must validate the ChartOfAccounts/2.1 30-field wire contract.")
+    fail("PostgreSQL Query Store must read the appended 28-field payload through the single Runtime view.")
+if "ChartOfAccounts/2.2" not in client or "ExpectedCanonicalFields" not in client:
+    fail("HTTP client must validate the ChartOfAccounts/2.2 28-field wire contract.")
 if "۳۰ فیلد Canonical و شواهد Domain" not in desktop or "account.CanonicalFields" not in desktop:
-    fail("Desktop must render the full 30-field status/source/candidate/blocker evidence.")
-if '"ChartOfAccounts/2.1"' not in integration or "Assert.Equal(30, account.CanonicalFields.Count)" not in integration:
-    fail("PostgreSQL integration tests must prove the 81x30 read path.")
-if "ChartOfAccountsCanonicalFieldEvidenceDto" not in wire or "ChartOfAccounts/2.1" not in wire:
-    fail("HTTP wire-equivalence tests must include the 30-field DTO.")
+    fail("Desktop must render the full 28-field status/source/candidate/blocker evidence.")
+if '"ChartOfAccounts/2.2"' not in integration or "Assert.Equal(28, account.CanonicalFields.Count)" not in integration:
+    fail("PostgreSQL integration tests must prove the 81x28 current read path.")
+if "ChartOfAccountsCanonicalFieldEvidenceDto" not in wire or "ChartOfAccounts/2.2" not in wire:
+    fail("HTTP wire-equivalence tests must include the 28-field DTO.")
 
 if "complete Domain Canonical evidence" not in manual_proof or "INSERT INTO accounting.coa_account_canonical_field_evidence" not in manual_proof:
-    fail("Manual Journal lifecycle proof must reject production incomplete evidence and build exact disposable 30-field positive fixtures.")
+    fail("Manual Journal lifecycle proof must reject production incomplete evidence and build exact disposable 28-field positive fixtures.")
 if "'LOCAL_MANUAL_JOURNAL_NO_EXTERNAL_STATEMENT'" not in manual_proof:
     fail("Manual positive proof must explicitly satisfy the required StatementMapping field.")
 if "30-field Domain evidence contract" not in coa44_proof:
@@ -280,14 +282,14 @@ for path in (
     if "INSERT INTO accounting.coa_account_canonical_field_evidence" not in body:
         fail(f"{path} must append all 30 fields to its new definition version.")
 
-if "55|64" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
-    fail("Linux Migration 0060 runner is not pinned to migration history 55|64 and the exact PostgreSQL proof.")
+if "56|65" not in runner or "migration_version=60" not in runner or "coa-domain-field-evidence-0060-proof.sql" not in runner:
+    fail("Linux Migration 0060 runner is not pinned to migration history 56|65 and the exact PostgreSQL proof.")
 if "validate_accounting_coa_domain_fields_0060.py" not in runner:
     fail("Linux runner must execute the Migration 0060 static validator.")
 if "coa-domain-field-evidence-0060-proof.sql" not in windows_runner or "Test-AccountingCoa0060Checksum.ps1" not in windows_runner:
     fail("Windows PostgreSQL runner must execute Migration 0060 proof and checksum/replay rejection.")
-if "55|64" not in windows_checksum or "migration_version=60" not in windows_checksum:
-    fail("Windows Migration 0060 checksum verifier must require 55|64 and version 60.")
+if "56|65" not in windows_checksum or "migration_version=60" not in windows_checksum:
+    fail("Windows Migration 0060 checksum verifier must require 56|65 and version 60.")
 if "test_accounting_coa_domain_fields_0060.sh" not in finance_runner:
     fail("Finance 7D runner must execute the new Domain evidence PostgreSQL proof.")
 for workflow_name, workflow in (
@@ -303,4 +305,4 @@ if ("validate_accounting_coa_domain_fields_0060.py" not in persons_workflow or
         "Invoke-PostgreSQL18WindowsMigrationTest.ps1" not in persons_workflow):
     fail("Persons Module Gates must run the Migration 0060 static validator and Windows PostgreSQL 18 migration/proof chain.")
 
-print("PASS: Migration 0060 Domain Canonical 30-field schema, all 81 account projections, Manual ALLOW gate, API/Desktop contract, Runtime ACL and Linux/Windows proof wiring.")
+print("PASS: Migration 0060 Domain Canonical 30-field schema, all 81 account projections with 28 current fields, Manual ALLOW gate, API/Desktop contract, Runtime ACL and Linux/Windows proof wiring.")

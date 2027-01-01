@@ -5,17 +5,17 @@ public enum PostingRuleLineSide { Debit, Credit }
 /// <summary>One potential accounting line. ConditionId is a stable domain key, never executable code.</summary>
 public sealed record PostingRuleLine(
     int Sequence, string AccountCode, PostingRuleLineSide Side, string ConditionId,
-    string AmountBasis, string TaxModeDefinition, string SubledgerUpdates,
+    string AmountBasis, string SubledgerUpdates,
     string PartyEffect, string InventoryEffect,
     IReadOnlyCollection<FieldEvidence>? Evidence = null)
 {
     public static IReadOnlyList<string> RequiredEvidenceFields { get; } =
-    ["Sequence", "AccountCode", "Side", "ConditionId", "AmountBasis", "TaxMode", "SubledgerUpdates", "PartyEffect", "InventoryEffect"];
+    ["Sequence", "AccountCode", "Side", "ConditionId", "AmountBasis", "SubledgerUpdates", "PartyEffect", "InventoryEffect"];
 
     public bool HasCompleteEvidence =>
         Sequence > 0 && IsAccountCode(AccountCode) &&
         Side is PostingRuleLineSide.Debit or PostingRuleLineSide.Credit &&
-        HasSafeToken(ConditionId) && HasSafeToken(AmountBasis) && HasSafeToken(TaxModeDefinition) &&
+        HasSafeToken(ConditionId) && HasSafeToken(AmountBasis) &&
         HasSafeToken(SubledgerUpdates) && HasSafeToken(PartyEffect) && HasSafeToken(InventoryEffect) &&
         FieldEvidenceValidator.IsComplete(Evidence, RequiredEvidenceFields, RequiredEvidenceFields) &&
         RequiredEvidenceFields.All(fieldName => FieldEvidenceValidator.Matches(Evidence, fieldName, ExpectedValue(fieldName)));
@@ -25,7 +25,7 @@ public sealed record PostingRuleLine(
     {
         "Sequence" => Sequence.ToString(System.Globalization.CultureInfo.InvariantCulture),
         "AccountCode" => AccountCode, "Side" => Side.ToString(), "ConditionId" => ConditionId,
-        "AmountBasis" => AmountBasis, "TaxMode" => TaxModeDefinition, "SubledgerUpdates" => SubledgerUpdates,
+        "AmountBasis" => AmountBasis, "SubledgerUpdates" => SubledgerUpdates,
         "PartyEffect" => PartyEffect, "InventoryEffect" => InventoryEffect, _ => null
     };
     private static bool IsAccountCode(string? value) => !string.IsNullOrWhiteSpace(value) &&
@@ -62,7 +62,8 @@ public sealed record PostingRuleDefinition(
     public string? DebitCondition { get; init; }
     public string? CreditCondition { get; init; }
     public string? CostBasis { get; init; }
-    public string? TaxModeDefinition { get; init; }
+    public string? FinancialEventTaxModeBinding { get; init; }
+    public int FinancialEventTaxMode { get; init; }
     public string? SubledgerUpdates { get; init; }
     public string? Dimensions { get; init; }
     public string? InventoryEffect { get; init; }
@@ -108,7 +109,7 @@ public sealed record PostingRuleDefinition(
         !string.IsNullOrWhiteSpace(RecognitionTime) &&
         !string.IsNullOrWhiteSpace(SourceReference) &&
         !string.IsNullOrWhiteSpace(DecisionReference) &&
-        !string.IsNullOrWhiteSpace(TaxModeDefinition) &&
+        !string.IsNullOrWhiteSpace(FinancialEventTaxModeBinding) && FinancialEventTaxMode >= 0 &&
         !string.IsNullOrWhiteSpace(PostingIdentityDefinition) &&
         !string.IsNullOrWhiteSpace(IdempotencyKeyDefinition) &&
         !string.IsNullOrWhiteSpace(AtomicityBoundaryDefinition) &&
@@ -133,7 +134,7 @@ public sealed record PostingRuleDefinition(
         "CreditCondition" => CreditCondition,
         "AmountBasis" => AmountBasis,
         "CostBasis" => CostBasis,
-        "TaxMode" => TaxModeDefinition,
+        "TaxMode" => FinancialEventTaxModeBinding,
         "SubledgerUpdates" => SubledgerUpdates,
         "Dimensions" => Dimensions,
         "InventoryEffect" => InventoryEffect,
@@ -161,12 +162,56 @@ public sealed record PostingRuleDefinition(
         !string.Equals(value, "110809", StringComparison.Ordinal);
 }
 
-public sealed record TaxPolicySnapshot(int TaxMode, string? MatrixVersion, string? SourceReference,
-    DateOnly? EffectiveFrom, DateOnly? EffectiveTo, bool SpecialistApproved)
+/// <summary>
+/// Exact, organization- and source-scope-matched Tax Matrix entry resolved from its immutable
+/// legal header. TaxTreatment and calculation inputs never come from AccountDefinition or caller overrides.
+/// </summary>
+public sealed record TaxMatrixSnapshot(
+    int Version,
+    string? MatrixVersion,
+    string? SourceReference,
+    DateOnly? EffectiveFrom,
+    DateOnly? EffectiveTo,
+    bool SpecialistApproved,
+    int EntryVersion,
+    string? ItemServiceClassification,
+    string? TaxpayerStatus,
+    string? JurisdictionCode,
+    string? TaxTreatment,
+    string? RateNumerator,
+    string? RateDenominator,
+    string? ExemptionCode,
+    bool TaxLineRequired,
+    string? CalculationBase,
+    string? RoundingMode,
+    bool HasVerifiedMatchingEntry)
 {
-    public bool AllowsTaxLine(DateOnly date) =>
-        TaxMode > 0 && !string.IsNullOrWhiteSpace(MatrixVersion) &&
-        !string.IsNullOrWhiteSpace(SourceReference) && EffectiveFrom.HasValue &&
+    public bool IsVerifiedForDate(DateOnly date) =>
+        Version > 0 && EntryVersion > 0 &&
+        !string.IsNullOrWhiteSpace(MatrixVersion) &&
+        !string.IsNullOrWhiteSpace(SourceReference) &&
+        !string.IsNullOrWhiteSpace(ItemServiceClassification) &&
+        !string.IsNullOrWhiteSpace(TaxpayerStatus) &&
+        !string.IsNullOrWhiteSpace(JurisdictionCode) &&
+        !string.IsNullOrWhiteSpace(TaxTreatment) &&
+        EffectiveFrom.HasValue &&
         date >= EffectiveFrom.Value && (!EffectiveTo.HasValue || date <= EffectiveTo.Value) &&
-        SpecialistApproved;
+        SpecialistApproved && HasVerifiedMatchingEntry &&
+        (TaxLineRequired
+            ? RateNumerator is not null && RateDenominator is not null &&
+              System.Numerics.BigInteger.TryParse(RateNumerator, out var numerator) && numerator > 0 &&
+              System.Numerics.BigInteger.TryParse(RateDenominator, out var denominator) && denominator > 0 &&
+              CalculationBase is "SOURCE_AMOUNT" or "NET_AMOUNT" or "GROSS_AMOUNT" &&
+              RoundingMode is "FLOOR" or "CEILING" or "HALF_UP"
+            : !string.IsNullOrWhiteSpace(ExemptionCode));
+
+    public bool AllowsTaxLine(DateOnly date) => IsVerifiedForDate(date) && TaxLineRequired;
+
+    public bool MatchesScope(IReadOnlyDictionary<string,string> values) =>
+        values.TryGetValue("tax_item_service_classification",out var item) &&
+        values.TryGetValue("tax_taxpayer_status",out var taxpayer) &&
+        values.TryGetValue("tax_jurisdiction_code",out var jurisdiction) &&
+        string.Equals(item,ItemServiceClassification,StringComparison.Ordinal) &&
+        string.Equals(taxpayer,TaxpayerStatus,StringComparison.Ordinal) &&
+        string.Equals(jurisdiction,JurisdictionCode,StringComparison.Ordinal);
 }

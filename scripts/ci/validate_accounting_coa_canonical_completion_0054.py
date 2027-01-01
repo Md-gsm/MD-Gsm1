@@ -87,9 +87,9 @@ def main() -> int:
             "coa-canonical-0054-proof.sql" in shell,
             "Linux Finance 7D script does not execute static and PostgreSQL 0054 proofs.")
     require("coa-canonical-0054-proof.sql" in windows and "newlyApplied=55" in windows and
-            "55|64" in windows,
+            "56|65" in windows,
             "Windows PostgreSQL runner does not apply/replay and prove Migration 0054.")
-    require(migration_path in workflow and '55|64' in workflow,
+    require(migration_path in workflow and '56|65' in workflow,
             "Finance 7D workflow does not trigger on Migration 0054 or expect its exact migration history.")
 
     row=next((x for x in registry.splitlines() if x.startswith("| 0054 |")),"")

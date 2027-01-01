@@ -355,7 +355,7 @@ def main() -> int:
 
     for token in (
         "history",
-        "55|64",
+        "56|65",
         "MDGSM_DISPOSABLE_TEST_DB",
         "server_version_num",
         "newlyApplied=0;",
@@ -451,7 +451,7 @@ def main() -> int:
         fail("Migration 0062 proof is missing the exact immutable AccountDefinition version proof.")
     if readiness_probe not in linux or "lock_held=1" not in linux or "sleep 1" in linux:
         fail("Linux two-session race must poll the exact advisory lock before starting the stale-evidence loser.")
-    for token in ("55|64", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
+    for token in ("56|65", "migration_version=62", "newlyApplied=0;", "name or checksum mismatch", "coa-conflict-resolution-evidence-0062-proof.sql"):
         if token not in windows_checksum:
             fail(f"Windows checksum/replay runner is missing {token}.")
     for token in ("coa-conflict-resolution-0062-concurrency-first.sql", "coa-conflict-resolution-0062-concurrency-second.sql", "PASS: Migration 0062 stale evidence waited"):
@@ -511,7 +511,7 @@ def main() -> int:
         "mdgsm_ci_deploy_skip_$PID",
         "CREATE DATABASE $deploymentSkipDatabaseName;",
         "newlyApplied=52; previouslyApplied=0;",
-        "skippedDisposableOnly=62,63,64",
+        "skippedDisposableOnly=62,63,64,65",
         "52|61",
         "COMMENT ON DATABASE $deploymentSkipDatabaseName IS NULL",
         "information_schema.tables",
@@ -542,7 +542,7 @@ def main() -> int:
     ):
         if token not in deployment_migrator or token not in windows_provisioner:
             fail(f"Installer must bind the mdgsm disposable marker to the active GitHub run: {token}")
-    for token in ("52|61", "55|64", "skippedDisposableOnly=62,63,64"):
+    for token in ("52|61", "56|65", "skippedDisposableOnly=62,63,64,65"):
         if token not in deployment_migrator:
             fail(f"Windows deployment installer is missing the 0062 production/CI history boundary: {token}")
 

@@ -1,4 +1,4 @@
--- Migration 0060: PostgreSQL 18 disposable proof for the complete 30-field Domain Canonical contract.
+-- Migration 0060/0065: PostgreSQL 18 proof that historical 30-field evidence is preserved while the current Canonical v2 projection is 28 fields.
 -- This proof is deliberately read-only except for rolled-back negative fixtures.
 \set ON_ERROR_STOP on
 
@@ -58,7 +58,7 @@ BEGIN
           ('AccountId'),('AccountCode'),('TitleFa'),('TitleEn'),('ParentAccountId'),('Level'),
           ('AccountClass'),('Nature'),('NormalBalance'),('Postable'),('DirectPostingAllowed'),
           ('Status'),('EffectiveFrom'),('EffectiveTo'),('SubledgerType'),('FinancialEventEligibility'),
-          ('TaxMode'),('TaxTreatment'),('RecognitionGate'),('ReconciliationPolicy'),('AgingPolicy'),
+          ('RecognitionGate'),('ReconciliationPolicy'),('AgingPolicy'),
           ('StatementMapping'),('SourceReference'),('DecisionReference'),('ChangeRequestReference'),
           ('DefinitionVersion'),('AuditReference'),('TaxModeConstraint'),('RecognitionRule'),('Dimensions')
       ) required(field_name)
@@ -74,16 +74,16 @@ BEGIN
           SELECT account_code,definition_version
             FROM accounting.coa_current_account_canonical_fields
            GROUP BY account_code,definition_version
-          HAVING count(*)=30
-             AND count(DISTINCT field_name)=30
+          HAVING count(*)=28
+             AND count(DISTINCT field_name)=28
              AND count(*) FILTER (WHERE field_status IN ('UNRESOLVED','BLOCKED'))=0
              AND count(*) FILTER (WHERE field_name IN (
                  'AccountId','AccountCode','TitleFa','Level','AccountClass',
                  'Postable','DirectPostingAllowed','Status','EffectiveFrom',
-                 'SubledgerType','FinancialEventEligibility','TaxMode','TaxTreatment',
+                 'SubledgerType','FinancialEventEligibility',
                  'RecognitionGate','ReconciliationPolicy','AgingPolicy','StatementMapping',
                  'SourceReference','DecisionReference','DefinitionVersion','AuditReference'
-             ) AND field_status='VERIFIED')=21
+             ) AND field_status='VERIFIED')=19
       ) complete;
 
     SELECT count(*)::integer INTO v_manual_blocked
@@ -95,7 +95,7 @@ BEGIN
      WHERE field_name IN (
          'AccountId','AccountCode','TitleFa','Level','AccountClass',
          'Postable','DirectPostingAllowed','Status','EffectiveFrom',
-         'SubledgerType','FinancialEventEligibility','TaxMode','TaxTreatment',
+         'SubledgerType','FinancialEventEligibility',
          'RecognitionGate','ReconciliationPolicy','AgingPolicy','StatementMapping',
          'SourceReference','DecisionReference','DefinitionVersion','AuditReference'
      )
@@ -135,8 +135,8 @@ BEGIN
             OR rationale IS NULL OR btrim(rationale)='');
 
     -- This table is append-only. Earlier committed concurrency proofs retain complete
-    -- 30-field snapshots for superseded definition versions; only the current read model
-    -- is expected to contain exactly 81 x 30 rows.
+    -- 30-field snapshots for superseded definition versions; only the current v2 read model
+    -- is expected to contain exactly 81 x 28 rows.
     SELECT count(*)::integer INTO v_persisted_evidence_rows
       FROM accounting.coa_account_canonical_field_evidence;
 
@@ -183,7 +183,7 @@ BEGIN
     SELECT count(*)::integer INTO v_effective_access_rows
       FROM accounting.read_effective_coa_account_access(current_date);
 
-    IF v_accounts<>81 OR v_rows<>2430 OR v_missing_fields<>0
+    IF v_accounts<>81 OR v_rows<>2268 OR v_missing_fields<>0
        OR v_persisted_evidence_rows<v_rows
        OR v_bad_evidence_groups<>0
        OR v_orphaned_evidence_versions<>0
@@ -235,9 +235,9 @@ BEGIN
     IF (SELECT count(*) FROM accounting.coa_current_chart_of_accounts)<>81
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_chart_of_accounts
-            WHERE jsonb_array_length(canonical_field_evidence)<>30
+            WHERE jsonb_array_length(canonical_field_evidence)<>28
        ) THEN
-        RAISE EXCEPTION 'Migration 0060 current COA read projection must expose the exact 30-field payload for all 81 accounts.';
+        RAISE EXCEPTION 'Migration 0065 current COA read projection must expose the exact 28-field Canonical v2 payload for all 81 accounts.';
     END IF;
 
     BEGIN
@@ -318,10 +318,10 @@ BEGIN
          WHERE d.account_code='1101' AND d.definition_version=v_next_version;
 
         SET CONSTRAINTS ALL IMMEDIATE;
-        RAISE EXCEPTION 'Migration 0060 accepted an AccountDefinition without exactly 30 Domain field rows.';
+        RAISE EXCEPTION 'Migration 0065 accepted an AccountDefinition without an exact current Canonical contract binding.';
     EXCEPTION WHEN check_violation THEN
         GET STACKED DIAGNOSTICS v_error=MESSAGE_TEXT;
-        v_rejected:=position('exactly 30 Domain Canonical field records' IN v_error)>0;
+        v_rejected:=position('exact current Canonical contract binding' IN v_error)>0;
     END;
 
     SET CONSTRAINTS ALL DEFERRED;
@@ -434,9 +434,9 @@ BEGIN
       FROM accounting.coa_current_chart_of_accounts;
     SELECT count(*)::integer INTO v_bad
       FROM accounting.coa_current_chart_of_accounts
-     WHERE jsonb_array_length(canonical_field_evidence)<>30;
+     WHERE jsonb_array_length(canonical_field_evidence)<>28;
     IF v_accounts<>81 OR v_bad<>0 THEN
-        RAISE EXCEPTION 'Runtime could not read the exact 81x30 COA projection: accounts %, invalid payloads %.',
+        RAISE EXCEPTION 'Runtime could not read the exact 81x28 COA projection: accounts %, invalid payloads %.',
             v_accounts,v_bad;
     END IF;
 END;

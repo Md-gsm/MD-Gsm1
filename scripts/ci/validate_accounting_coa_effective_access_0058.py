@@ -104,16 +104,16 @@ desktop = read("src/Host/Desktop/ChartOfAccountsWindow.xaml.cs")
 
 require("ChartOfAccountsEffectiveAccessDto" in contracts and "DateOnly? EffectiveDate" in contracts,
         "Server query contract must carry the effective date and channel DTOs.")
-require('"ChartOfAccounts/2.1"' in service and "ValidateEffectiveAccess" in service,
-        "Server query service must emit and validate ChartOfAccounts/2.1.")
+require('"ChartOfAccounts/2.2"' in service and "ValidateEffectiveAccess" in service,
+        "Server query service must emit and validate ChartOfAccounts/2.2.")
 require("read_effective_coa_account_access(@effective_date)" in store and
         "access.definition_version=c.definition_version" in store and "NpgsqlDbType.Date" in store,
         "PostgreSQL store must join by exact version and bind the evaluation date.")
 require('private const string ReadPermission = "finance.read"' in endpoint and
         "IsolationLevel.RepeatableRead" in endpoint and "DateOnly.TryParseExact" in endpoint,
         "COA API must retain live finance.read RepeatableRead and strict date parsing.")
-require("ChartOfAccountsEffectiveAccessDto" in wire_models and '"ChartOfAccounts/2.1"' in wire_client,
-        "Client contract must use the ChartOfAccounts/2.1 wire model.")
+require("ChartOfAccountsEffectiveAccessDto" in wire_models and '"ChartOfAccounts/2.2"' in wire_client,
+        "Client contract must use the ChartOfAccounts/2.2 wire model.")
 require('access.Automatic.Status is not ("BLOCKED" or "EVENT_SCOPED")' in wire_client,
         "Client must reject account-wide Automatic ALLOW.")
 for channel in ("Manual Journal", "Opening Balance", "Automatic Posting"):

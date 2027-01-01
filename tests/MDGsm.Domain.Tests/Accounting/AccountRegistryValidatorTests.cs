@@ -138,8 +138,6 @@ public sealed class AccountRegistryValidatorTests
             level,
             "ASSET",
             "NONE",
-            0,
-            "NONE",
             "TEST_RECOGNITION",
             "NOT_REQUIRED",
             "NOT_REQUIRED",

@@ -50,7 +50,7 @@ public sealed record PostingPreflightRequest(
     string FinancialEventId,
     DateOnly EffectiveDate,
     bool RecognitionEvidencePresent,
-    TaxPolicySnapshot? TaxPolicy,
+    TaxMatrixSnapshot? TaxMatrix,
     Guid? OrganizationId = null,
     Guid? FiscalPeriodId = null);
 
@@ -137,11 +137,13 @@ public sealed class PostingPreflightService(
                 return PostingPreflightResult.Blocked([PostingBlockReason.PostingLineAccountIneligible], rule.Version);
         }
 
-        if (rule.CreatesTaxLine || rule.Lines.Any(line => !string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal)))
+        if (rule.CreatesTaxLine || rule.Lines.Any(line =>
+                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal) ||
+                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal)))
         {
-            if (request.TaxPolicy?.TaxMode == 0)
+            if (rule.FinancialEventTaxMode == 0)
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxModeDisabled], rule.Version);
-            if (request.TaxPolicy is null || !request.TaxPolicy.AllowsTaxLine(request.EffectiveDate))
+            if (request.TaxMatrix is null || !request.TaxMatrix.IsVerifiedForDate(request.EffectiveDate))
                 return PostingPreflightResult.Blocked([PostingBlockReason.TaxMatrixNotVerified], rule.Version);
         }
 
