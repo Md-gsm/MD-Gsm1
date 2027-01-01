@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Xunit;
 using MDGsm.Infrastructure.Persistence;
@@ -122,6 +123,65 @@ public sealed class MigrationResourceTests
         Assert.True(duplicateResources.Length == 0, $"Duplicate migration resource names: {string.Join(", ", duplicateResources)}");
         Assert.True(expectedResources.SequenceEqual(actualResources),
             $"Expected migration resources: {string.Join(", ", expectedResources)}; actual: {string.Join(", ", actualResources)}");
+    }
+
+    [Fact]
+    public void Migration_0064_reservation_is_formally_approved_but_stays_non_executable()
+    {
+        var root = FindRepositoryRoot();
+        const string migrationPath = "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql";
+        const string contractPath = "docs/modules/accounting/MDG-ACC-COA-OWNER-DECISION-FIELD-BINDING-0064-RESERVATION-001_v0.1.md";
+        const string backupPath = "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T141200+0330_PRE-0064-APPROVAL-RECONCILIATION.txt";
+        const string backupMetadataPath = backupPath + ".meta.md";
+
+        var registryPath = Path.Combine(root, "docs", "data", "MIGRATION_SEQUENCE_REGISTRY_FA.md");
+        var registry = File.ReadAllText(registryPath);
+        var reservationRows = Regex.Matches(
+                registry,
+                @"^\|\s*0064\s*\|(?<path>[^|]+)\|(?<owner>[^|]+)\|(?<status>[^|]+)\|",
+                RegexOptions.Multiline)
+            .Cast<Match>()
+            .ToArray();
+
+        var row = Assert.Single(reservationRows);
+        Assert.Equal("`" + migrationPath + "`", row.Groups["path"].Value.Trim());
+        Assert.Contains("RESERVED — SQL NOT AUTHORIZED", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.DoesNotContain("APPROVAL PENDING", row.Groups["status"].Value, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(root, migrationPath)),
+            "A WG-0 reservation must not create or authorize the Migration 0064 SQL file.");
+
+        var contract = File.ReadAllText(Path.Combine(root, contractPath));
+        Assert.Contains("| وضعیت | WG-0 APPROVED — RESERVED; SQL NOT AUTHORIZED |", contract, StringComparison.Ordinal);
+        Assert.Contains("mrdeljoe4", contract, StringComparison.Ordinal);
+        Assert.Contains("6582137593", contract, StringComparison.Ordinal);
+        Assert.Contains("192d4c89750a67eff846c516157f56e0557efb49", contract, StringComparison.Ordinal);
+        Assert.Contains("bf51b0612cda5a3e8f4ec7c570c1edeccff66bff", contract, StringComparison.Ordinal);
+
+        var backupFullPath = Path.Combine(root, backupPath);
+        var backupMetadataFullPath = Path.Combine(root, backupMetadataPath);
+        Assert.True(File.Exists(backupFullPath), "The exact pre-reconciliation registry snapshot must be retained.");
+        Assert.True(File.Exists(backupMetadataFullPath), "The registry snapshot must have provenance metadata.");
+        var backupMetadata = File.ReadAllText(backupMetadataFullPath);
+        Assert.Contains("Source blob SHA: `17dc090a3b3b2c33f190c6011215db3716e973c9`", backupMetadata, StringComparison.Ordinal);
+        Assert.Contains("Source SHA-256: `ce316f6395e7c0adc13a99a957caab1440ef911a99241d0cc304dd3061b137b1`", backupMetadata, StringComparison.Ordinal);
+
+        var manifest = File.ReadAllLines(Path.Combine(root, "SHA256SUMS.txt"));
+        foreach (var relativePath in new[]
+        {
+            "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md",
+            contractPath,
+            backupPath,
+            backupMetadataPath
+        })
+        {
+            var entries = manifest
+                .Where(line => line.EndsWith("  " + relativePath, StringComparison.Ordinal))
+                .ToArray();
+            var entry = Assert.Single(entries);
+            var expectedDigest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, relativePath))))
+                .ToLowerInvariant();
+            Assert.Equal(expectedDigest, entry[..64]);
+        }
     }
 
     private static string FindRepositoryRoot()
