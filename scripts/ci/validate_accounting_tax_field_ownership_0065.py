@@ -93,7 +93,7 @@ for token in (
     "ARRAY['AccountId','AccountCode','TitleFa','TitleEn','ParentAccountId','Level'",
     "'TaxModeConstraint','RecognitionRule','Dimensions']",
     "v_current_rows<>2268",
-    "v_history_rows<>2430",
+    "v_history_rows<>2550",
     "v_bindings<>81",
     "v_tax_history<>162",
     "v_events<>39",
