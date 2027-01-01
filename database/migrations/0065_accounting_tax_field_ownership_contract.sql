@@ -227,11 +227,11 @@ INSERT INTO accounting.coa_decision_evidence
 VALUES
     ('COA-TAX-FIELD-OWNERSHIP-0065-OWNER',1,'OWNER_DECISION_RECORDED',
      'docs/modules/accounting/sources/MDG-ACC-TAX-FIELD-OWNERSHIP-DECISIONS-001_v1.0.md',
-     '53ff845fe8b5c895a58a589fb82b8910c740776b73e983eafcd0f623c9a0ee84',
+     '01dd6d29ca7b6d67c0f07892e65c9eb7a5aeee2effb395cd3c4abed0a022a8be',
      'ea67bff4e4bab7f27c0f971f8a7f191b0281495c','Issue #331 comment 8290885916; exact Owner decision text in source archive.'),
     ('COA-TAX-FIELD-OWNERSHIP-0065-ARCH',1,'ARCHITECTURE_DECISION_RECORDED',
      'docs/modules/accounting/sources/MDG-ACC-TAX-FIELD-OWNERSHIP-DECISIONS-001_v1.0.md',
-     '53ff845fe8b5c895a58a589fb82b8910c740776b73e983eafcd0f623c9a0ee84',
+     '01dd6d29ca7b6d67c0f07892e65c9eb7a5aeee2effb395cd3c4abed0a022a8be',
      'ea67bff4e4bab7f27c0f971f8a7f191b0281495c','Issue #331 comment 8290937134 by mrdeljoe4; exact Architecture approval text in source archive.');
 
 INSERT INTO accounting.coa_canonical_contract_versions
