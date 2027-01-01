@@ -84,12 +84,12 @@ public sealed class PostingSourceEventValidatorRegistry : IPostingSourceEventVal
 }
 
 /// <summary>
-/// Trusted, server-side, organization-scoped Tax Policy lookup. Callers must never supply
-/// a TaxPolicySnapshot to the Posting API.
+/// Trusted, server-side, organization-scoped Tax Matrix lookup. Callers must never supply
+/// a TaxMatrixSnapshot to the Posting API.
 /// </summary>
-public interface IPostingTaxPolicyCatalog
+public interface IPostingTaxMatrixCatalog
 {
-    ValueTask<TaxPolicySnapshot?> FindForOrganizationAsync(
+    ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
         Guid organizationId,
         DateOnly effectiveDate,
         CancellationToken cancellationToken);
@@ -103,7 +103,7 @@ public interface IPostingAmountCalculator
     ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
         PostingRuleDefinition acceptedRule,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy,
+        TaxMatrixSnapshot? taxMatrix,
         CancellationToken cancellationToken);
 }
 
@@ -128,7 +128,7 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
     public ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
         PostingRuleDefinition acceptedRule,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy,
+        TaxMatrixSnapshot? taxMatrix,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(acceptedRule);
@@ -150,15 +150,18 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             if (line is null || !line.HasCompleteEvidence)
                 throw new InvalidOperationException("The Accepted Posting Rule contains an incomplete line definition.");
 
-            var condition = EvaluateCondition(line.ConditionId, sourceEvent, taxPolicy);
+            var isTaxLine = acceptedRule.CreatesTaxLine ||
+                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal) ||
+                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal);
+            if (isTaxLine && acceptedRule.FinancialEventTaxMode == 0)
+                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids every TaxLine and TaxPosting path.");
+
+            if (isTaxLine && (taxMatrix is null || !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate)))
+                throw new InvalidOperationException("A tax-sensitive Posting line requires an approved, effective Tax Matrix.");
+
+            var condition = EvaluateCondition(line.ConditionId, sourceEvent, acceptedRule.FinancialEventTaxMode, taxMatrix);
             if (!condition)
                 continue;
-
-            if (!string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal) &&
-                (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
-            {
-                throw new InvalidOperationException("A tax-sensitive Posting line requires a verified effective Tax Policy.");
-            }
 
             if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
                 !sourceEvent.Values.TryGetValue(valueKey, out var rawAmount) ||
@@ -180,7 +183,8 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
     private static bool EvaluateCondition(
         string conditionId,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy)
+        int financialEventTaxMode,
+        TaxMatrixSnapshot? taxMatrix)
     {
         if (string.Equals(conditionId, "ALWAYS", StringComparison.Ordinal))
             return true;
@@ -205,10 +209,10 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             return false;
 
         if (conditionId == "IF_TAX_APPLICABLE" &&
-            (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
+            (financialEventTaxMode == 0 || taxMatrix is null || !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate)))
         {
             throw new InvalidOperationException(
-                "Tax applicability cannot be true without a verified effective Tax Policy.");
+                "Tax applicability requires a nonzero FinancialEvent.TaxMode and an approved effective Tax Matrix.");
         }
 
         return true;
@@ -220,7 +224,7 @@ public sealed record GenericPostingPersistenceRequest(
     ValidatedPostingSourceEvent SourceEvent,
     PostingRuleDefinition AcceptedRule,
     IReadOnlyList<PostingCalculatedLine> Lines,
-    TaxPolicySnapshot? TaxPolicy,
+    TaxMatrixSnapshot? TaxMatrix,
     string PayloadSha256);
 
 public enum GenericPostingOutcome
@@ -277,7 +281,7 @@ public interface IGenericPostingWriter
 public sealed class GenericPostingWriter(
     IPostingSourceModuleCatalog sourceModules,
     IPostingSourceEventValidatorRegistry sourceValidators,
-    IPostingTaxPolicyCatalog taxPolicies,
+    IPostingTaxMatrixCatalog taxMatrices,
     PostingPreflightService preflight,
     IPostingAmountCalculator amountCalculator,
     IGenericPostingPersistenceStore persistenceStore) : IGenericPostingWriter
@@ -357,10 +361,10 @@ public sealed class GenericPostingWriter(
                 GenericPostingOutcome.SourceEventRejected,
                 "accounting_posting_source_event_not_verified");
 
-        TaxPolicySnapshot? taxPolicy;
+        TaxMatrixSnapshot? taxMatrix;
         try
         {
-            taxPolicy = await taxPolicies.FindForOrganizationAsync(
+            taxMatrix = await taxMatrices.FindForOrganizationAsync(
                 validated.OrganizationId, validated.EffectiveDate, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -382,7 +386,7 @@ public sealed class GenericPostingWriter(
                     validated.FinancialEventId,
                     validated.EffectiveDate,
                     validated.RecognitionEvidencePresent,
-                    taxPolicy,
+                    taxMatrix,
                     validated.OrganizationId,
                     validated.FiscalPeriodId),
                 cancellationToken).ConfigureAwait(false);
@@ -437,7 +441,7 @@ public sealed class GenericPostingWriter(
         try
         {
             calculated = await amountCalculator.CalculateAsync(
-                frozenRule, validated, taxPolicy, cancellationToken).ConfigureAwait(false);
+                frozenRule, validated, taxMatrix, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -468,7 +472,7 @@ public sealed class GenericPostingWriter(
             validated,
             frozenRule,
             Array.AsReadOnly(calculated.OrderBy(line => line.Sequence).ToArray()),
-            taxPolicy,
+            taxMatrix,
             validated.PayloadSha256);
 
         // A failure after a COMMIT attempt may have an unknown outcome. The concrete
