@@ -22,6 +22,7 @@ DECLARE
     v_accounts integer;
     v_current_fields integer;
     v_historical_fields integer;
+    v_current_definition_fields integer;
     v_bindings integer;
     v_tax_history integer;
     v_events integer;
@@ -32,6 +33,10 @@ BEGIN
     SELECT count(*) INTO v_accounts FROM accounting.coa_current_account_definitions;
     SELECT count(*) INTO v_current_fields FROM accounting.coa_current_account_canonical_fields;
     SELECT count(*) INTO v_historical_fields FROM accounting.coa_account_canonical_field_evidence;
+    SELECT count(*) INTO v_current_definition_fields
+      FROM accounting.coa_current_account_definitions d
+      JOIN accounting.coa_account_canonical_field_evidence e
+        ON e.account_code=d.account_code AND e.definition_version=d.definition_version;
     SELECT count(*) INTO v_bindings FROM accounting.coa_account_canonical_contract_bindings;
     SELECT count(*) INTO v_tax_history FROM accounting.coa_account_canonical_field_evidence
      WHERE field_name IN ('TaxMode','TaxTreatment');
@@ -55,8 +60,8 @@ BEGIN
           HAVING count(*)<>28 OR count(DISTINCT field_name)<>28
       ) malformed;
 
-    IF v_accounts<>81 OR v_current_fields<>2268 OR v_historical_fields<>2430
-       OR v_bindings<>81 OR v_tax_history<>162 OR v_events<>39
+    IF v_accounts<>81 OR v_current_fields<>2268 OR v_historical_fields<>2550
+       OR v_current_definition_fields<>2430 OR v_bindings<>81 OR v_tax_history<>170 OR v_events<>39
        OR v_manual_blocked<>81 OR v_bad_contracts<>0 OR v_bad_groups<>0
        OR EXISTS (
            SELECT 1 FROM accounting.coa_current_account_canonical_fields
@@ -76,8 +81,8 @@ BEGIN
        OR EXISTS (SELECT 1 FROM accounting.posting_source_module_registry WHERE status='ACTIVE')
        OR EXISTS (SELECT 1 FROM accounting.manual_account_authorizations WHERE disposition='ALLOW')
        OR EXISTS (SELECT 1 FROM accounting.coa_account_canonical_contract_bindings WHERE account_code='110809') THEN
-        RAISE EXCEPTION 'Migration 0065 baseline failed: accounts %, current fields %, historical fields %, bindings %, historical tax rows %, zero-mode events %, Manual blocked %, bad contracts %, bad groups %.',
-            v_accounts,v_current_fields,v_historical_fields,v_bindings,v_tax_history,v_events,
+        RAISE EXCEPTION 'Migration 0065 baseline failed: accounts %, current fields %, historical fields %, current-definition fields %, bindings %, historical tax rows %, zero-mode events %, Manual blocked %, bad contracts %, bad groups %.',
+            v_accounts,v_current_fields,v_historical_fields,v_current_definition_fields,v_bindings,v_tax_history,v_events,
             v_manual_blocked,v_bad_contracts,v_bad_groups
             USING ERRCODE='23514';
     END IF;
@@ -155,4 +160,4 @@ RELEASE SAVEPOINT tax_matrix_append_only;
 
 ROLLBACK;
 
-SELECT 'PASS: Migration 0065 preserves 81x30 historical evidence, exposes 81x28 current Canonical v2, binds all 81 accounts, enforces FinancialEvent.TaxMode=0 and keeps Tax Matrix empty/append-only.' AS result;
+SELECT 'PASS: Migration 0065 preserves 2,550 historical evidence rows (including current 81x30 definition evidence), exposes 81x28 current Canonical v2, binds all 81 accounts, enforces FinancialEvent.TaxMode=0 and keeps Tax Matrix empty/append-only.' AS result;
