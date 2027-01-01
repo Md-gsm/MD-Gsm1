@@ -166,8 +166,11 @@ BEGIN
     END IF;
 
     SELECT d.definition_version INTO v_current_definition_version
-      FROM accounting.coa_current_account_definitions d
-     WHERE d.account_code=NEW.account_code;
+      FROM accounting.coa_account_definitions d
+     WHERE d.account_code=NEW.account_code
+     ORDER BY d.definition_version DESC
+     LIMIT 1
+     FOR KEY SHARE;
     IF NOT FOUND OR v_current_definition_version IS DISTINCT FROM NEW.definition_version THEN
         RAISE EXCEPTION 'Migration 0064 binding must reference the exact latest immutable AccountDefinition version.'
             USING ERRCODE='23514';
