@@ -69,8 +69,9 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(financialEventId);
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT r.rule_definition::text, r.rule_sha256, r.source_event_type, r.rule_version
+            SELECT r.rule_definition::text, r.rule_sha256, r.source_event_type, r.rule_version, e.tax_mode
               FROM accounting.posting_rule_versions r
+              JOIN accounting.coa_financial_events e ON e.event_code=r.financial_event_id
               JOIN accounting.posting_source_module_registry m
                 ON m.source_module=r.source_module
                AND m.source_event_type=r.source_event_type
@@ -94,6 +95,7 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         var expectedHash = reader.GetString(1);
         var sourceEventType = reader.GetString(2);
         var ruleVersion = reader.GetInt32(3);
+        var financialEventTaxMode = reader.GetInt16(4);
         if (await reader.ReadAsync(cancellationToken))
             return null; // More than one simultaneously effective Accepted version is ambiguous.
 
@@ -113,8 +115,11 @@ public sealed class PostgresPostingRuleCatalog : IPostingRuleCatalog
         if (rule is null ||
             rule.Version != ruleVersion ||
             !string.Equals(rule.FinancialEventId, financialEventId, StringComparison.Ordinal) ||
-            !string.Equals(rule.SourceEvent, sourceEventType, StringComparison.Ordinal) ||
-            !rule.IsExecutableOn(effectiveDate))
+            !string.Equals(rule.SourceEvent, sourceEventType, StringComparison.Ordinal))
+            return null;
+
+        rule = rule with { FinancialEventTaxMode = financialEventTaxMode };
+        if (!rule.IsExecutableOn(effectiveDate))
             return null;
 
         return FreezeRule(rule);
@@ -363,49 +368,118 @@ public sealed class PostgresFiscalPeriodCatalog : IFiscalPeriodCatalog
 }
 
 /// <summary>
-/// Reads only current, specialist-approved Tax Policy snapshots. Migration 0053 creates
-/// the receipt table empty and seeds no rate or accepted tax policy.
+/// Reads only current, specialist-approved Tax Matrix snapshots. Migration 0065 creates
+/// empty Tax Matrix tables and seeds no legal rates or treatments.
 /// </summary>
-public sealed class PostgresPostingTaxPolicyCatalog : IPostingTaxPolicyCatalog
+public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
 {
+    private const string ItemClassificationKey = "tax_item_service_classification";
+    private const string TaxpayerStatusKey = "tax_taxpayer_status";
+    private const string JurisdictionKey = "tax_jurisdiction_code";
+
     private readonly NpgsqlDataSource _dataSource;
 
-    public PostgresPostingTaxPolicyCatalog(NpgsqlDataSource dataSource) =>
+    public PostgresPostingTaxMatrixCatalog(NpgsqlDataSource dataSource) =>
         _dataSource = dataSource ?? throw new ArgumentNullException(nameof(dataSource));
 
-    public async ValueTask<TaxPolicySnapshot?> FindForOrganizationAsync(
-        Guid organizationId,
-        DateOnly effectiveDate,
+    public async ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
+        ValidatedPostingSourceEvent sourceEvent,
         CancellationToken cancellationToken)
     {
-        if (organizationId == Guid.Empty)
+        ArgumentNullException.ThrowIfNull(sourceEvent);
+        if (sourceEvent.OrganizationId == Guid.Empty ||
+            !TryGetScope(sourceEvent.Values, ItemClassificationKey, out var itemClassification) ||
+            !TryGetScope(sourceEvent.Values, TaxpayerStatusKey, out var taxpayerStatus) ||
+            !TryGetScope(sourceEvent.Values, JurisdictionKey, out var jurisdiction))
             return null;
 
         await using var connection = await _dataSource.OpenConnectionAsync(cancellationToken);
         await using var command = new NpgsqlCommand("""
-            SELECT tax_mode, matrix_version, source_reference, effective_from,
-                   effective_to, specialist_approved
-              FROM accounting.posting_tax_policy_snapshots
-             WHERE organization_id=@organization_id
-               AND status='APPROVED'
-               AND effective_from<=@effective_date
-               AND (effective_to IS NULL OR effective_to>=@effective_date)
-             ORDER BY version DESC
+            SELECT v.version,v.matrix_version,v.legal_source_reference,
+                   GREATEST(v.effective_from,e.effective_from),
+                   CASE
+                       WHEN v.effective_to IS NULL THEN e.effective_to
+                       WHEN e.effective_to IS NULL THEN v.effective_to
+                       ELSE LEAST(v.effective_to,e.effective_to)
+                   END,
+                   v.approved_by,v.approved_at_utc,
+                   e.entry_version,e.item_service_classification,e.taxpayer_status,e.jurisdiction_code,
+                   e.tax_treatment,e.rate_numerator::text,e.rate_denominator::text,e.exemption_code,
+                   e.tax_line_required,e.calculation_base,e.rounding_mode,
+                   e.legal_source_reference,e.legal_source_sha256,e.legal_source_blob_sha,
+                   e.entry_status,e.source_locator
+              FROM accounting.tax_matrix_versions v
+              JOIN accounting.tax_matrix_entries e
+                ON e.organization_id=v.organization_id
+               AND e.matrix_version=v.matrix_version
+               AND e.matrix_version_number=v.version
+               AND e.legal_source_reference=v.legal_source_reference
+               AND e.legal_source_sha256=v.legal_source_sha256
+               AND e.legal_source_blob_sha=v.legal_source_blob_sha
+             WHERE v.organization_id=@organization_id
+               AND v.status='APPROVED'
+               AND v.effective_from<=@effective_date
+               AND (v.effective_to IS NULL OR v.effective_to>=@effective_date)
+               AND e.entry_status='APPROVED'
+               AND e.effective_from<=@effective_date
+               AND (e.effective_to IS NULL OR e.effective_to>=@effective_date)
+               AND e.item_service_classification=@item_classification
+               AND e.taxpayer_status=@taxpayer_status
+               AND e.jurisdiction_code=@jurisdiction
+             ORDER BY v.version DESC,e.entry_version DESC
              LIMIT 2;
             """, connection);
-        command.Parameters.Add("organization_id", NpgsqlDbType.Uuid).Value = organizationId;
-        command.Parameters.Add("effective_date", NpgsqlDbType.Date).Value = effectiveDate;
+        command.Parameters.Add("organization_id", NpgsqlTypes.NpgsqlDbType.Uuid).Value = sourceEvent.OrganizationId;
+        command.Parameters.Add("effective_date", NpgsqlTypes.NpgsqlDbType.Date).Value = sourceEvent.EffectiveDate;
+        command.Parameters.Add("item_classification", NpgsqlTypes.NpgsqlDbType.Text).Value = itemClassification;
+        command.Parameters.Add("taxpayer_status", NpgsqlTypes.NpgsqlDbType.Text).Value = taxpayerStatus;
+        command.Parameters.Add("jurisdiction", NpgsqlTypes.NpgsqlDbType.Text).Value = jurisdiction;
+
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
 
-        var policy = new TaxPolicySnapshot(
+        var entryStatus = reader.GetString(21);
+        var sourceLocator = reader.GetString(22);
+        var snapshot = new TaxMatrixSnapshot(
             reader.GetInt32(0),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3),
             reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4),
-            reader.GetBoolean(5));
-        return await reader.ReadAsync(cancellationToken) ? null : policy;
+            !reader.IsDBNull(5) && !reader.IsDBNull(6),
+            reader.GetInt32(7),
+            reader.GetString(8),
+            reader.GetString(9),
+            reader.GetString(10),
+            reader.GetString(11),
+            reader.IsDBNull(12) ? null : reader.GetString(12),
+            reader.IsDBNull(13) ? null : reader.GetString(13),
+            reader.IsDBNull(14) ? null : reader.GetString(14),
+            reader.GetBoolean(15),
+            reader.IsDBNull(16) ? null : reader.GetString(16),
+            reader.IsDBNull(17) ? null : reader.GetString(17),
+            entryStatus == "APPROVED" && !string.IsNullOrWhiteSpace(sourceLocator) &&
+                !reader.IsDBNull(19) && !reader.IsDBNull(20));
+
+        if (!snapshot.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+            !snapshot.MatchesScope(sourceEvent.Values) || await reader.ReadAsync(cancellationToken))
+            return null; // Missing, stale, unverified or ambiguous scope always fails closed.
+        return snapshot;
+    }
+
+    private static bool TryGetScope(
+        IReadOnlyDictionary<string,string> values,
+        string key,
+        out string value)
+    {
+        value = string.Empty;
+        if (!values.TryGetValue(key,out var candidate) ||
+            string.IsNullOrWhiteSpace(candidate) ||
+            candidate!=candidate.Trim() ||
+            candidate.Any(char.IsControl))
+            return false;
+        value=candidate;
+        return true;
     }
 }

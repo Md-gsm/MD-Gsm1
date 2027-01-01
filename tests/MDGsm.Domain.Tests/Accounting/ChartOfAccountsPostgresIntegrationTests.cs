@@ -31,7 +31,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
         var catalog = await service.GetCatalogAsync(
             connection, transaction, new ChartOfAccountsQueryRequest(), CancellationToken.None);
 
-        Assert.Equal("ChartOfAccounts/2.1", catalog.ContractVersion);
+        Assert.Equal("ChartOfAccounts/2.2", catalog.ContractVersion);
         Assert.NotEqual(default, catalog.EffectiveDate);
         Assert.True(catalog.HierarchyVersion > 0);
         Assert.Equal(81, catalog.TotalAccountCount);
@@ -61,7 +61,7 @@ public sealed class ChartOfAccountsPostgresIntegrationTests
             Assert.Equal(12, account.Features.Count);
             Assert.Equal(12, account.Features.Select(feature => feature.FeatureName)
                 .Distinct(StringComparer.Ordinal).Count());
-            Assert.Equal(30, account.CanonicalFields.Count);
+            Assert.Equal(28, account.CanonicalFields.Count);
             Assert.Equal(30, account.CanonicalFields.Select(field => field.FieldName)
                 .Distinct(StringComparer.Ordinal).Count());
             Assert.All(account.CanonicalFields, field =>

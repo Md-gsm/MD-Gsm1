@@ -38,9 +38,15 @@ on:
       - "scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh"
       - "scripts/ci/Test-AccountingCoa0063Checksum.ps1"
       - "database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql"
+      - "database/migrations/0065_accounting_tax_field_ownership_contract.sql"
+      - "docs/modules/accounting/sources/MDG-ACC-TAX-FIELD-OWNERSHIP-DECISIONS-001_v1.0.md"
+      - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/tax-field-ownership-0065-proof.sql"
+      - "scripts/ci/validate_accounting_tax_field_ownership_0065.py"
+      - "scripts/ci/test_accounting_tax_field_ownership_0065.sh"
       - "tests/MDGsm.Domain.Tests/Accounting/PostgreSQL/coa-owner-decision-field-bindings-0064-proof.sql"
       - "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py"
       - "scripts/ci/test_accounting_coa_owner_decision_field_bindings_0064.sh"
+      - "scripts/ci/test_accounting_tax_field_ownership_0065.sh"
       - "scripts/ci/Test-AccountingCoa0064Checksum.ps1"
       - "tests/MDGsm.Domain.Tests/DatabaseMigrationRunnerStatementSplitterTests.cs"
       - "tests/MDGsm.Domain.Tests/Persons/MigrationResourceTests.cs"
@@ -408,9 +414,10 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '55|64'
+          test "$history" = '56|65'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_owner_decision_field_bindings_0064.sh
+          MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_tax_field_ownership_0065.sh
           source_0054_sha="$(sha256sum database/migrations/0054_accounting_coa_canonical_completion.sql | awk '{print $1}')"
           ledger_0054_sha="$(psql -d "$MDGSM_TEST_DB" -XAt -v ON_ERROR_STOP=1 -c "SELECT sha256 FROM mdgsm_migration_history WHERE migration_version=54;")"
           printf 'Migration 0054 source SHA-256: %s\nMigration 0054 ledger SHA-256: %s\n' "$source_0054_sha" "$ledger_0054_sha"

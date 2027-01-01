@@ -19,7 +19,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
         "AccountId","AccountCode","TitleFa","TitleEn","ParentAccountId","Level",
         "AccountClass","Nature","NormalBalance","Postable","DirectPostingAllowed",
         "Status","EffectiveFrom","EffectiveTo","SubledgerType","FinancialEventEligibility",
-        "TaxMode","TaxTreatment","RecognitionGate","ReconciliationPolicy","AgingPolicy",
+        "RecognitionGate","ReconciliationPolicy","AgingPolicy",
         "StatementMapping","SourceReference","DecisionReference","ChangeRequestReference",
         "DefinitionVersion","AuditReference","TaxModeConstraint","RecognitionRule","Dimensions"
     };
@@ -79,7 +79,7 @@ public sealed class ChartOfAccountsApiClient(HttpClient httpClient)
 
     private static void ValidateCatalog(ChartOfAccountsCatalogResponse catalog)
     {
-        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/2.1", StringComparison.Ordinal) ||
+        if (!string.Equals(catalog.ContractVersion, "ChartOfAccounts/2.2", StringComparison.Ordinal) ||
             catalog.EffectiveDate == default ||
             catalog.HierarchyVersion <= 0 ||
             catalog.TotalAccountCount < 1 ||

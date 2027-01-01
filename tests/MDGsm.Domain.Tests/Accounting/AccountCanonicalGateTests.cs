@@ -427,7 +427,7 @@ public sealed class AccountCanonicalGateTests
             level = code.Length == 4 ? 2 : 3;
 
         var attributes = new CanonicalAccountAttributes(
-            "Test account", parentId, level, "ASSET", subledgerType, 0, "NONE",
+            "Test account", parentId, level, "ASSET", subledgerType,
             "SOURCE_DOCUMENT_FINALIZED", "NOT_REQUIRED", "NOT_REQUIRED", "TEST_MAPPING",
             "test-source", "test-decision", "test-cr", 1, "test-audit", null,
             "NONE", "SOURCE_DOCUMENT_FINALIZED", null);

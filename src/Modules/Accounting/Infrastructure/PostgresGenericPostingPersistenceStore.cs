@@ -70,11 +70,11 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                     GenericPostingOutcome.SourceEventRejected,
                     "accounting_posting_persistence_source_module_not_active");
 
-            var taxPolicy = await ValidateAndLockTaxPolicyAsync(connection, transaction, request, cancellationToken);
-            if (!taxPolicy)
+            var taxMatrix = await ValidateAndLockTaxMatrixAsync(connection, transaction, request, cancellationToken);
+            if (!taxMatrix)
                 return GenericPostingResult.Failure(
                     GenericPostingOutcome.PostingBlocked,
-                    "accounting_posting_persistence_tax_policy_changed");
+                    "accounting_posting_persistence_tax_matrix_changed");
 
             var accountSnapshots = new Dictionary<string, LockedAccount>(StringComparer.Ordinal);
             foreach (var line in request.Lines)
@@ -112,9 +112,9 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             var identityJson = SerializeIdentity(request.Identity);
             var ruleJson = PostgresPostingRuleCatalog.SerializeCanonical(request.AcceptedRule);
             var sourceEventJson = PostgresPostingRuleCatalog.SerializeCanonical(request.SourceEvent);
-            var taxPolicyJson = request.TaxPolicy is null
+            var taxMatrixJson = request.TaxMatrix is null
                 ? null
-                : PostgresPostingRuleCatalog.SerializeCanonical(request.TaxPolicy);
+                : PostgresPostingRuleCatalog.SerializeCanonical(request.TaxMatrix);
             var coaSnapshotJson = SerializeCoaSnapshot(accountSnapshots);
             var eventHash = request.SourceEvent.PayloadSha256;
 
@@ -127,7 +127,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
 
             await InsertJournalDraftAsync(
                 connection, transaction, request, journalId, receiptId, createdAuditId,
-                identityJson, ruleJson, sourceEventJson, taxPolicyJson, coaSnapshotJson, eventHash,
+                identityJson, ruleJson, sourceEventJson, taxMatrixJson, coaSnapshotJson, eventHash,
                 cancellationToken);
 
             var orderedLines = request.Lines.OrderBy(line => line.Sequence).ToArray();
@@ -137,7 +137,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                 var account = accountSnapshots[line.AccountCode];
                 var ruleLine = request.AcceptedRule.Lines.Single(item => item.Sequence == line.Sequence);
                 var ruleLineJson = PostgresPostingRuleCatalog.SerializeCanonical(ruleLine);
-                var amountBasisJson = CreateAmountBasisSnapshot(ruleLine, request.SourceEvent, line.AmountIrr);
+                var amountBasisJson = CreateAmountBasisSnapshot(ruleLine, request.SourceEvent, request.TaxMatrix, line.AmountIrr);
 
                 await InsertJournalLineAsync(
                     connection, transaction, journalId, line, index + 1,
@@ -359,50 +359,125 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         return (bool)(await command.ExecuteScalarAsync(cancellationToken) ?? false);
     }
 
-    private static async ValueTask<bool> ValidateAndLockTaxPolicyAsync(
+    private static async ValueTask<bool> ValidateAndLockTaxMatrixAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         GenericPostingPersistenceRequest request,
         CancellationToken cancellationToken)
     {
         var needsTax = request.AcceptedRule.CreatesTaxLine ||
-            request.AcceptedRule.Lines.Any(line => !string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal));
-        if (request.TaxPolicy is null)
-            return !needsTax;
+            request.AcceptedRule.Lines.Any(line =>
+                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal) ||
+                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal));
 
-        await using var command = new NpgsqlCommand("""
-            SELECT tax_mode,matrix_version,source_reference,effective_from,effective_to,specialist_approved,status
-              FROM accounting.posting_tax_policy_snapshots
-             WHERE organization_id=@organization_id
-               AND matrix_version=@matrix_version
-               AND status='APPROVED'
-               AND effective_from<=@effective_date
-               AND (effective_to IS NULL OR effective_to>=@effective_date)
-             ORDER BY version DESC
-             LIMIT 2
+        await using var eventCommand = new NpgsqlCommand("""
+            SELECT tax_mode
+              FROM accounting.coa_financial_events
+             WHERE event_code=@event_code
              FOR SHARE;
             """, connection, transaction);
-        command.Parameters.Add("organization_id", NpgsqlDbType.Uuid).Value = request.SourceEvent.OrganizationId;
-        command.Parameters.Add("matrix_version", NpgsqlDbType.Text).Value = request.TaxPolicy.MatrixVersion ?? string.Empty;
-        command.Parameters.Add("effective_date", NpgsqlDbType.Date).Value = request.SourceEvent.EffectiveDate;
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        eventCommand.Parameters.Add("event_code", NpgsqlDbType.Varchar).Value = request.AcceptedRule.FinancialEventId;
+        var rawMode = await eventCommand.ExecuteScalarAsync(cancellationToken);
+        if (rawMode is null || rawMode is DBNull)
+            return false;
+        var financialEventTaxMode = Convert.ToInt16(rawMode, System.Globalization.CultureInfo.InvariantCulture);
+        if (financialEventTaxMode != request.AcceptedRule.FinancialEventTaxMode)
+            return false;
+
+        // TaxMode=0 is an absolute deny. It cannot be bypassed by a caller-supplied,
+        // legacy, unrelated, stale or otherwise valid-looking Tax Matrix snapshot.
+        if (needsTax && financialEventTaxMode == 0)
+            return false;
+        if (!needsTax)
+            return true;
+
+        var matrix = request.TaxMatrix;
+        if (matrix is null || !matrix.IsVerifiedForDate(request.SourceEvent.EffectiveDate) ||
+            !request.SourceEvent.Values.TryGetValue("tax_item_service_classification", out var itemClassification) ||
+            !request.SourceEvent.Values.TryGetValue("tax_taxpayer_status", out var taxpayerStatus) ||
+            !request.SourceEvent.Values.TryGetValue("tax_jurisdiction_code", out var jurisdiction))
+            return false;
+
+        await using var matrixCommand = new NpgsqlCommand("""
+            SELECT v.version,v.matrix_version,v.legal_source_reference,
+                   GREATEST(v.effective_from,e.effective_from),
+                   CASE
+                       WHEN v.effective_to IS NULL THEN e.effective_to
+                       WHEN e.effective_to IS NULL THEN v.effective_to
+                       ELSE LEAST(v.effective_to,e.effective_to)
+                   END,
+                   v.approved_by,v.approved_at_utc,
+                   e.entry_version,e.item_service_classification,e.taxpayer_status,e.jurisdiction_code,
+                   e.tax_treatment,e.rate_numerator::text,e.rate_denominator::text,e.exemption_code,
+                   e.tax_line_required,e.calculation_base,e.rounding_mode,
+                   e.entry_status,e.source_locator,e.legal_source_reference,
+                   e.legal_source_sha256,e.legal_source_blob_sha
+              FROM accounting.tax_matrix_versions v
+              JOIN accounting.tax_matrix_entries e
+                ON e.organization_id=v.organization_id
+               AND e.matrix_version=v.matrix_version
+               AND e.matrix_version_number=v.version
+               AND e.legal_source_reference=v.legal_source_reference
+               AND e.legal_source_sha256=v.legal_source_sha256
+               AND e.legal_source_blob_sha=v.legal_source_blob_sha
+             WHERE v.organization_id=@organization_id
+               AND v.version=@version
+               AND v.matrix_version=@matrix_version
+               AND v.status='APPROVED'
+               AND v.effective_from<=@effective_date
+               AND (v.effective_to IS NULL OR v.effective_to>=@effective_date)
+               AND e.entry_status='APPROVED'
+               AND e.entry_version=@entry_version
+               AND e.effective_from<=@effective_date
+               AND (e.effective_to IS NULL OR e.effective_to>=@effective_date)
+               AND e.item_service_classification=@item_classification
+               AND e.taxpayer_status=@taxpayer_status
+               AND e.jurisdiction_code=@jurisdiction
+             ORDER BY v.version DESC,e.entry_version DESC
+             LIMIT 2
+             FOR SHARE OF v,e;
+            """, connection, transaction);
+        matrixCommand.Parameters.Add("organization_id", NpgsqlDbType.Uuid).Value = request.SourceEvent.OrganizationId;
+        matrixCommand.Parameters.Add("version", NpgsqlDbType.Integer).Value = matrix.Version;
+        matrixCommand.Parameters.Add("matrix_version", NpgsqlDbType.Text).Value = matrix.MatrixVersion ?? string.Empty;
+        matrixCommand.Parameters.Add("entry_version", NpgsqlDbType.Integer).Value = matrix.EntryVersion;
+        matrixCommand.Parameters.Add("effective_date", NpgsqlDbType.Date).Value = request.SourceEvent.EffectiveDate;
+        matrixCommand.Parameters.Add("item_classification", NpgsqlDbType.Text).Value = itemClassification;
+        matrixCommand.Parameters.Add("taxpayer_status", NpgsqlDbType.Text).Value = taxpayerStatus;
+        matrixCommand.Parameters.Add("jurisdiction", NpgsqlDbType.Text).Value = jurisdiction;
+
+        await using var reader = await matrixCommand.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return false;
 
-        var snapshot = new TaxPolicySnapshot(
+        var entryStatus = reader.GetString(18);
+        var sourceLocator = reader.GetString(19);
+        var snapshot = new TaxMatrixSnapshot(
             reader.GetInt32(0),
             reader.GetString(1),
             reader.GetString(2),
             reader.GetFieldValue<DateOnly>(3),
             reader.IsDBNull(4) ? null : reader.GetFieldValue<DateOnly>(4),
-            reader.GetBoolean(5));
-        var status = reader.GetString(6);
-        if (await reader.ReadAsync(cancellationToken))
-            return false;
+            !reader.IsDBNull(5) && !reader.IsDBNull(6),
+            reader.GetInt32(7),
+            reader.GetString(8),
+            reader.GetString(9),
+            reader.GetString(10),
+            reader.GetString(11),
+            reader.IsDBNull(12) ? null : reader.GetString(12),
+            reader.IsDBNull(13) ? null : reader.GetString(13),
+            reader.IsDBNull(14) ? null : reader.GetString(14),
+            reader.GetBoolean(15),
+            reader.IsDBNull(16) ? null : reader.GetString(16),
+            reader.IsDBNull(17) ? null : reader.GetString(17),
+            entryStatus == "APPROVED" && !string.IsNullOrWhiteSpace(sourceLocator) &&
+                !reader.IsDBNull(21) && !reader.IsDBNull(22));
 
-        return status == "APPROVED" &&
-               snapshot == request.TaxPolicy &&
-               snapshot.AllowsTaxLine(request.SourceEvent.EffectiveDate);
+        if (await reader.ReadAsync(cancellationToken))
+            return false; // Multiple exact/effective rows are ambiguous, never pick an arbitrary one.
+
+        return snapshot == matrix && snapshot.IsVerifiedForDate(request.SourceEvent.EffectiveDate) &&
+               snapshot.MatchesScope(request.SourceEvent.Values);
     }
 
     private static async ValueTask<LockedAccount?> ReadAndLockAccountAsync(
@@ -521,7 +596,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         string identityJson,
         string ruleJson,
         string sourceEventJson,
-        string? taxPolicyJson,
+        string? taxMatrixJson,
         string coaSnapshotJson,
         string eventHash,
         CancellationToken cancellationToken)
@@ -533,14 +608,14 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                  posting_origin,financial_event_id,source_module,source_document_reference,source_event_id,source_event_type,
                  source_version,posting_purpose,source_snapshot_id,allocation_id,
                  posting_rule_version,posting_rule_sha256,posting_rule_snapshot,source_event_snapshot,
-                 source_event_sha256,tax_policy_snapshot,coa_snapshot,posting_identity,posting_line_count,receipt_id)
+                 source_event_sha256,tax_matrix_snapshot,coa_snapshot,posting_identity,posting_line_count,receipt_id)
             VALUES
                 (@journal_id,NULL,@organization_id,@fiscal_period_id,@journal_date,'GENERAL_POSTING',
                  @idempotency_key,@payload_sha256,'DRAFT',@actor,@created_audit_id,
                  'GENERAL_POSTING',@financial_event_id,@source_module,@source_document_reference,@source_event_id,@source_event_type,
                  @source_version,@posting_purpose,@source_snapshot_id,@allocation_id,
                  @posting_rule_version,@posting_rule_sha256,@posting_rule_snapshot::jsonb,@source_event_snapshot::jsonb,
-                 @source_event_sha256,@tax_policy_snapshot::jsonb,@coa_snapshot::jsonb,@posting_identity::jsonb,
+                 @source_event_sha256,@tax_matrix_snapshot::jsonb,@coa_snapshot::jsonb,@posting_identity::jsonb,
                  @posting_line_count,@receipt_id);
             """,connection,transaction);
         command.Parameters.Add("journal_id",NpgsqlDbType.Uuid).Value=journalId;
@@ -565,7 +640,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         command.Parameters.Add("posting_rule_snapshot",NpgsqlDbType.Jsonb).Value=ruleJson;
         command.Parameters.Add("source_event_snapshot",NpgsqlDbType.Jsonb).Value=sourceEventJson;
         command.Parameters.Add("source_event_sha256",NpgsqlDbType.Char).Value=eventHash;
-        command.Parameters.Add("tax_policy_snapshot",NpgsqlDbType.Jsonb).Value=(object?)taxPolicyJson??DBNull.Value;
+        command.Parameters.Add("tax_matrix_snapshot",NpgsqlDbType.Jsonb).Value=(object?)taxMatrixJson??DBNull.Value;
         command.Parameters.Add("coa_snapshot",NpgsqlDbType.Jsonb).Value=coaSnapshotJson;
         command.Parameters.Add("posting_identity",NpgsqlDbType.Jsonb).Value=identityJson;
         command.Parameters.Add("posting_line_count",NpgsqlDbType.Integer).Value=request.Lines.Count;
@@ -734,14 +809,46 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
     private static string CreateAmountBasisSnapshot(
         PostingRuleLine ruleLine,
         ValidatedPostingSourceEvent sourceEvent,
+        TaxMatrixSnapshot? taxMatrix,
         long amountIrr)
     {
+        if (string.Equals(ruleLine.AmountBasis,"TAX_AMOUNT",StringComparison.Ordinal))
+        {
+            if (taxMatrix is null ||
+                !taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate) ||
+                !taxMatrix.MatchesScope(sourceEvent.Values))
+                throw new InvalidDataException("Tax amount line has no exact, verified Tax Matrix entry.");
+            var baseKey = taxMatrix.CalculationBase switch
+            {
+                "SOURCE_AMOUNT" => "amount_irr",
+                "NET_AMOUNT" => "net_amount_irr",
+                "GROSS_AMOUNT" => "gross_amount_irr",
+                _ => throw new InvalidDataException("Tax Matrix calculation base is not registered.")
+            };
+            if (!sourceEvent.Values.TryGetValue(baseKey,out var rawTaxBase))
+                throw new InvalidDataException("Source event snapshot is missing the Tax Matrix calculation base.");
+            return PostgresPostingRuleCatalog.SerializeCanonical(new
+            {
+                basis=ruleLine.AmountBasis,
+                amountIrr,
+                sourceBase=rawTaxBase,
+                taxMatrixVersion=taxMatrix.MatrixVersion,
+                taxMatrixVersionNumber=taxMatrix.Version,
+                taxMatrixEntryVersion=taxMatrix.EntryVersion,
+                taxTreatment=taxMatrix.TaxTreatment,
+                taxRateNumerator=taxMatrix.RateNumerator,
+                taxRateDenominator=taxMatrix.RateDenominator,
+                calculationBase=taxMatrix.CalculationBase,
+                roundingMode=taxMatrix.RoundingMode,
+                legalSourceReference=taxMatrix.SourceReference
+            });
+        }
+
         var key = ruleLine.AmountBasis switch
         {
             "SOURCE_AMOUNT" => "amount_irr",
             "SOURCE_NET_AMOUNT" => "net_amount_irr",
             "DISCOUNT_AMOUNT" => "discount_amount_irr",
-            "TAX_AMOUNT" => "tax_amount_irr",
             "EXTRA_CHARGE_AMOUNT" => "extra_charge_amount_irr",
             _ => throw new InvalidDataException("Accepted Rule amount basis is not registered.")
         };

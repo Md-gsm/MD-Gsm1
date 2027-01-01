@@ -54,7 +54,7 @@ public static class AccountingPostgresPersistenceRegistration
         services.AddScoped<IPostingRuleCatalog, PostgresPostingRuleCatalog>();
         services.AddScoped<IAccountCatalog, PostgresAccountCatalog>();
         services.AddScoped<IFiscalPeriodCatalog, PostgresFiscalPeriodCatalog>();
-        services.AddScoped<IPostingTaxPolicyCatalog, PostgresPostingTaxPolicyCatalog>();
+        services.AddScoped<IPostingTaxMatrixCatalog, PostgresPostingTaxMatrixCatalog>();
         services.AddScoped<IPostingAmountCalculator, DeterministicPostingAmountCalculator>();
         services.AddScoped<IGenericPostingPersistenceStore, PostgresGenericPostingPersistenceStore>();
 

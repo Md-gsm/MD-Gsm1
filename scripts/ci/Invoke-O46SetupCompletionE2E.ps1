@@ -628,7 +628,10 @@ BEGIN
                         -- Migration 0062 adds immutable policy/source/evidence rows, not first-run operational documents.
                         'coa_conflict_catalog_sources',
                         'coa_conflict_catalog_account_links',
-                        'coa_conflict_resolution_evidence'
+                        'coa_conflict_resolution_evidence',
+                        -- Migration 0065 adds immutable Canonical contract bindings and Tax Matrix design metadata.
+                        'coa_canonical_contract_versions', 'coa_account_canonical_contract_bindings',
+                        'tax_matrix_versions', 'tax_matrix_entries'
                     )
                 )
                 OR (

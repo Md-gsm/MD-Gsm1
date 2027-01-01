@@ -84,9 +84,9 @@ public sealed class AccountingClientWireContractTests
     {
         var evaluatedOn = new DateOnly(2026, 12, 29);
         AssertWireEquivalent(
-            new Server.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.1", 8, evaluatedOn,
+            new Server.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.2", 8, evaluatedOn,
                 81, 81, 81, Array.Empty<Server.ChartOfAccountsGroupDto>()),
-            new Wire.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.1", 8, evaluatedOn,
+            new Wire.ChartOfAccountsCatalogResponse("ChartOfAccounts/2.2", 8, evaluatedOn,
                 81, 81, 81, Array.Empty<Wire.ChartOfAccountsGroupDto>()));
 
         using var fieldValue = JsonDocument.Parse("\"Asset\"");

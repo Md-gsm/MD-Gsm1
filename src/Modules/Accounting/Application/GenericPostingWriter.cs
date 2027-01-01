@@ -84,14 +84,13 @@ public sealed class PostingSourceEventValidatorRegistry : IPostingSourceEventVal
 }
 
 /// <summary>
-/// Trusted, server-side, organization-scoped Tax Policy lookup. Callers must never supply
-/// a TaxPolicySnapshot to the Posting API.
+/// Trusted, server-side, organization-scoped Tax Matrix lookup. Callers must never supply
+/// a TaxMatrixSnapshot to the Posting API.
 /// </summary>
-public interface IPostingTaxPolicyCatalog
+public interface IPostingTaxMatrixCatalog
 {
-    ValueTask<TaxPolicySnapshot?> FindForOrganizationAsync(
-        Guid organizationId,
-        DateOnly effectiveDate,
+    ValueTask<TaxMatrixSnapshot?> FindForOrganizationAsync(
+        ValidatedPostingSourceEvent sourceEvent,
         CancellationToken cancellationToken);
 }
 
@@ -103,7 +102,7 @@ public interface IPostingAmountCalculator
     ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
         PostingRuleDefinition acceptedRule,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy,
+        TaxMatrixSnapshot? taxMatrix,
         CancellationToken cancellationToken);
 }
 
@@ -121,14 +120,13 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             ["SOURCE_AMOUNT"] = "amount_irr",
             ["SOURCE_NET_AMOUNT"] = "net_amount_irr",
             ["DISCOUNT_AMOUNT"] = "discount_amount_irr",
-            ["TAX_AMOUNT"] = "tax_amount_irr",
             ["EXTRA_CHARGE_AMOUNT"] = "extra_charge_amount_irr"
         });
 
     public ValueTask<IReadOnlyList<PostingCalculatedLine>> CalculateAsync(
         PostingRuleDefinition acceptedRule,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy,
+        TaxMatrixSnapshot? taxMatrix,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(acceptedRule);
@@ -142,6 +140,17 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             throw new InvalidOperationException("Only a complete Accepted Posting Rule can be calculated.");
         }
 
+        var hasTaxLines = acceptedRule.CreatesTaxLine ||
+            acceptedRule.Lines.Any(line =>
+                string.Equals(line.ConditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal) ||
+                string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal));
+        if (hasTaxLines && acceptedRule.FinancialEventTaxMode == 0)
+            throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids every TaxLine and TaxPosting path.");
+        if (hasTaxLines && (taxMatrix is null ||
+            !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+            !taxMatrix.MatchesScope(sourceEvent.Values)))
+            throw new InvalidOperationException("A tax-sensitive Posting rule requires one verified effective Tax Matrix entry matching item/service, taxpayer and jurisdiction.");
+
         var calculated = new List<PostingCalculatedLine>(acceptedRule.Lines.Count);
         foreach (var line in acceptedRule.Lines.OrderBy(item => item.Sequence))
         {
@@ -150,20 +159,21 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
             if (line is null || !line.HasCompleteEvidence)
                 throw new InvalidOperationException("The Accepted Posting Rule contains an incomplete line definition.");
 
-            var condition = EvaluateCondition(line.ConditionId, sourceEvent, taxPolicy);
+            var condition = EvaluateCondition(line.ConditionId, sourceEvent, acceptedRule.FinancialEventTaxMode, taxMatrix);
             if (!condition)
                 continue;
 
-            if (!string.Equals(line.TaxModeDefinition, "NONE", StringComparison.Ordinal) &&
-                (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
+            long amount;
+            if (string.Equals(line.AmountBasis, "TAX_AMOUNT", StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("A tax-sensitive Posting line requires a verified effective Tax Policy.");
+                amount = CalculateTaxAmount(sourceEvent, taxMatrix!);
+                if (amount == 0)
+                    continue; // Rounding can legitimately produce no integer-Rial tax line.
             }
-
-            if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
+            else if (!AmountBasisValueKeys.TryGetValue(line.AmountBasis, out var valueKey) ||
                 !sourceEvent.Values.TryGetValue(valueKey, out var rawAmount) ||
                 !long.TryParse(rawAmount, System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture, out var amount) ||
+                    System.Globalization.CultureInfo.InvariantCulture, out amount) ||
                 amount <= 0)
             {
                 throw new InvalidOperationException(
@@ -180,15 +190,25 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
     private static bool EvaluateCondition(
         string conditionId,
         ValidatedPostingSourceEvent sourceEvent,
-        TaxPolicySnapshot? taxPolicy)
+        int financialEventTaxMode,
+        TaxMatrixSnapshot? taxMatrix)
     {
         if (string.Equals(conditionId, "ALWAYS", StringComparison.Ordinal))
             return true;
 
+        if (string.Equals(conditionId, "IF_TAX_APPLICABLE", StringComparison.Ordinal))
+        {
+            if (financialEventTaxMode == 0)
+                throw new InvalidOperationException("FinancialEvent.TaxMode=0 forbids tax lines.");
+            if (taxMatrix is null || !taxMatrix.IsVerifiedForDate(sourceEvent.EffectiveDate) ||
+                !taxMatrix.MatchesScope(sourceEvent.Values))
+                throw new InvalidOperationException("Tax applicability requires one verified, effective, scope-matched Tax Matrix entry.");
+            return taxMatrix.TaxLineRequired;
+        }
+
         var valueKey = conditionId switch
         {
             "IF_DISCOUNT_GRANTED" => "discount_granted",
-            "IF_TAX_APPLICABLE" => "tax_applicable",
             "IF_EXTRA_CHARGE" => "extra_charge_applicable",
             _ => throw new InvalidOperationException(
                 $"Posting condition identifier '{conditionId}' is not registered.")
@@ -204,14 +224,45 @@ public sealed class DeterministicPostingAmountCalculator : IPostingAmountCalcula
         if (rawFlag == "false")
             return false;
 
-        if (conditionId == "IF_TAX_APPLICABLE" &&
-            (taxPolicy is null || !taxPolicy.AllowsTaxLine(sourceEvent.EffectiveDate)))
-        {
-            throw new InvalidOperationException(
-                "Tax applicability cannot be true without a verified effective Tax Policy.");
-        }
-
         return true;
+    }
+
+    private static long CalculateTaxAmount(
+        ValidatedPostingSourceEvent sourceEvent,
+        TaxMatrixSnapshot taxMatrix)
+    {
+        if (!taxMatrix.AllowsTaxLine(sourceEvent.EffectiveDate) ||
+            !taxMatrix.MatchesScope(sourceEvent.Values) ||
+            !System.Numerics.BigInteger.TryParse(taxMatrix.RateNumerator, out var rateNumerator) ||
+            !System.Numerics.BigInteger.TryParse(taxMatrix.RateDenominator, out var rateDenominator))
+            throw new InvalidOperationException("Tax amount calculation requires an approved, exact, taxable Tax Matrix entry.");
+
+        var baseKey = taxMatrix.CalculationBase switch
+        {
+            "SOURCE_AMOUNT" => "amount_irr",
+            "NET_AMOUNT" => "net_amount_irr",
+            "GROSS_AMOUNT" => "gross_amount_irr",
+            _ => throw new InvalidOperationException("The Tax Matrix calculation base is not registered.")
+        };
+        if (!sourceEvent.Values.TryGetValue(baseKey,out var rawBase) ||
+            !System.Numerics.BigInteger.TryParse(rawBase,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out var baseAmount) ||
+            baseAmount <= 0)
+            throw new InvalidOperationException("The source event is missing the exact positive integer-Rial Tax Matrix base.");
+
+        var product = baseAmount * rateNumerator;
+        var quotient = System.Numerics.BigInteger.DivRem(product,rateDenominator,out var remainder);
+        var amount = taxMatrix.RoundingMode switch
+        {
+            "FLOOR" => quotient,
+            "CEILING" => remainder.IsZero ? quotient : quotient + System.Numerics.BigInteger.One,
+            "HALF_UP" => remainder * 2 >= rateDenominator ? quotient + System.Numerics.BigInteger.One : quotient,
+            _ => throw new InvalidOperationException("The Tax Matrix rounding mode is not registered.")
+        };
+        if (amount < System.Numerics.BigInteger.Zero || amount > long.MaxValue)
+            throw new InvalidOperationException("The calculated tax amount exceeds the supported integer-Rial range.");
+        return (long)amount;
     }
 }
 
@@ -220,7 +271,7 @@ public sealed record GenericPostingPersistenceRequest(
     ValidatedPostingSourceEvent SourceEvent,
     PostingRuleDefinition AcceptedRule,
     IReadOnlyList<PostingCalculatedLine> Lines,
-    TaxPolicySnapshot? TaxPolicy,
+    TaxMatrixSnapshot? TaxMatrix,
     string PayloadSha256);
 
 public enum GenericPostingOutcome
@@ -277,7 +328,7 @@ public interface IGenericPostingWriter
 public sealed class GenericPostingWriter(
     IPostingSourceModuleCatalog sourceModules,
     IPostingSourceEventValidatorRegistry sourceValidators,
-    IPostingTaxPolicyCatalog taxPolicies,
+    IPostingTaxMatrixCatalog taxMatrices,
     PostingPreflightService preflight,
     IPostingAmountCalculator amountCalculator,
     IGenericPostingPersistenceStore persistenceStore) : IGenericPostingWriter
@@ -357,11 +408,11 @@ public sealed class GenericPostingWriter(
                 GenericPostingOutcome.SourceEventRejected,
                 "accounting_posting_source_event_not_verified");
 
-        TaxPolicySnapshot? taxPolicy;
+        TaxMatrixSnapshot? taxMatrix;
         try
         {
-            taxPolicy = await taxPolicies.FindForOrganizationAsync(
-                validated.OrganizationId, validated.EffectiveDate, cancellationToken).ConfigureAwait(false);
+            taxMatrix = await taxMatrices.FindForOrganizationAsync(
+                validated, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -371,7 +422,7 @@ public sealed class GenericPostingWriter(
         {
             return GenericPostingResult.Failure(
                 GenericPostingOutcome.Unavailable,
-                "accounting_posting_tax_policy_lookup_unavailable");
+                "accounting_posting_tax_matrix_lookup_unavailable");
         }
 
         PostingPreflightResult preflightResult;
@@ -382,7 +433,7 @@ public sealed class GenericPostingWriter(
                     validated.FinancialEventId,
                     validated.EffectiveDate,
                     validated.RecognitionEvidencePresent,
-                    taxPolicy,
+                    taxMatrix,
                     validated.OrganizationId,
                     validated.FiscalPeriodId),
                 cancellationToken).ConfigureAwait(false);
@@ -437,7 +488,7 @@ public sealed class GenericPostingWriter(
         try
         {
             calculated = await amountCalculator.CalculateAsync(
-                frozenRule, validated, taxPolicy, cancellationToken).ConfigureAwait(false);
+                frozenRule, validated, taxMatrix, cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -468,7 +519,7 @@ public sealed class GenericPostingWriter(
             validated,
             frozenRule,
             Array.AsReadOnly(calculated.OrderBy(line => line.Sequence).ToArray()),
-            taxPolicy,
+            taxMatrix,
             validated.PayloadSha256);
 
         // A failure after a COMMIT attempt may have an unknown outcome. The concrete
