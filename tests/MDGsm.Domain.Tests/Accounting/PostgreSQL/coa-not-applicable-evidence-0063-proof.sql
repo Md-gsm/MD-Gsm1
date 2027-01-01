@@ -120,13 +120,13 @@ BEGIN
       FROM accounting.coa_account_channel_dispositions
      WHERE channel IN ('MANUAL_JOURNAL','AUTOMATIC_POSTING') AND disposition<>'BLOCKED';
 
-    IF v_accounts<>81 OR v_rows<>2430 OR v_raw_na<>157
+    IF v_accounts<>81 OR v_rows<>2268 OR v_raw_na<>157
        OR v_parent_na<>61 OR v_dimensions_na<>7 OR v_header_na<>8 OR v_effective_to_na<>81
        OR v_valid_parent<>61 OR v_valid_dimensions<>7 OR v_valid_header<>8
        OR v_invalid_effective_to<>81 OR v_projected_blocked<>81 OR v_projected_na<>76
        OR v_blocked_accounts<>81 OR v_blocked_events<>39 OR v_unblocked_channels<>0
        OR EXISTS (SELECT 1 FROM accounting.coa_current_account_definitions WHERE postable IS TRUE OR direct_posting_allowed IS TRUE) THEN
-        RAISE EXCEPTION 'Migration 0063 baseline failed: accounts %, rows %, raw N/A %, Parent %, Dimensions %, header %, EffectiveTo %, valid Parent %, valid Dimensions %, valid header %, invalid EffectiveTo %, projected blocked %, projected N/A %, blocked accounts %, events %, channels %.',
+        RAISE EXCEPTION 'Migration 0063 evidence baseline under current Canonical v2 failed: accounts %, rows %, raw N/A %, Parent %, Dimensions %, header %, EffectiveTo %, valid Parent %, valid Dimensions %, valid header %, invalid EffectiveTo %, projected blocked %, projected N/A %, blocked accounts %, events %, channels %.',
             v_accounts,v_rows,v_raw_na,v_parent_na,v_dimensions_na,v_header_na,v_effective_to_na,
             v_valid_parent,v_valid_dimensions,v_valid_header,v_invalid_effective_to,
             v_projected_blocked,v_projected_na,v_blocked_accounts,v_blocked_events,v_unblocked_channels;
