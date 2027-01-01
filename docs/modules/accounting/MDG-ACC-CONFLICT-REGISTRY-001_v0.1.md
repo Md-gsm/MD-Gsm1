@@ -566,3 +566,14 @@ The two Domain catalogs currently contribute **33 ConflictIds** (21 primary + 12
 ## 9. Version history
 
 - v0.1 — first consolidated Stage 1/2 registry built from main commit `c261b6a681ce73fc21168e249f152cfefeaeaf3d`; 33 Domain ConflictIds + Issues #330–332 + cross-workpaper findings. Stage closure remains subject to executable validation and exact-head review.
+
+### FIN-MIGRATION-STATUS-0063-0064 — Migration Sequence Registry status is behind merged implementation
+
+- **حساب/رویداد مرتبط:** Migration 0063 (NOT_APPLICABLE evidence guard) and Migration 0064 (Owner field bindings / AccountClass vocabulary).
+- **منبع اول:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md` rows 0063 and 0064 still say `AUTHORIZED_IN_PR` and refer to PR #333/#336.
+- **منبع دوم:** PR #333 (0063) and PR #336 (0064) are recorded as merged; PR #337 adds the approved-projection AccountClass reader and is also merged. The implementation and PostgreSQL proof artifacts exist on current main.
+- **تصمیم معتبر:** merged implementation supersedes `AUTHORIZED_IN_PR`; migration registry must distinguish implementation merged from disposable proof verified. The exact proof status must be read from exact-head workflow runs before changing the status to VERIFIED_DISPOSABLE. No production apply is implied.
+- **اصلاح موردنیاز:** inspect exact merge commits and Linux/Windows PostgreSQL 18 check runs for #333/#336; update 0063/0064 registry rows to the evidence-supported state; preserve pre-change registry snapshot + provenance; update SHA256SUMS and migration registry tests. For #337, record AccountClass reader implementation separately and keep the vocabulary empty/81 unresolved until approved data exists.
+- **فایل‌ها و Migrationهای متأثر:** `docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md`; `database/migrations/0063_accounting_coa_not_applicable_evidence_guard.sql`; `database/migrations/0064_accounting_coa_owner_decision_field_bindings.sql`; `scripts/ci/validate_accounting_coa_not_applicable_evidence_0063.py`; `scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py`; migration registry resource tests; `SHA256SUMS.txt`.
+- **آزمون اثبات رفع:** exact-head PR #333/#336 check runs (PostgreSQL 18 Linux + Windows, Finance 7D, Persons, O-20, checksum/replay); migration registry unit tests; SHA256 manifest verification.
+- **وضعیت نهایی:** OPEN — current registry is stale; exact proof status must be verified before status promotion. No migration status is changed by this Registry PR.
