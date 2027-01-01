@@ -368,7 +368,7 @@ public sealed class PostgresFiscalPeriodCatalog : IFiscalPeriodCatalog
 }
 
 /// <summary>
-/// Reads only current, specialist-approved Tax Policy snapshots. Migration 0053 creates
+/// Reads only current, specialist-approved Tax Matrix snapshots. Migration 0065 creates
 /// the receipt table empty and seeds no rate or accepted tax policy.
 /// </summary>
 public sealed class PostgresPostingTaxMatrixCatalog : IPostingTaxMatrixCatalog
