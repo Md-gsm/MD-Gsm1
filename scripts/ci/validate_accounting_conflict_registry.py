@@ -130,6 +130,18 @@ def main() -> int:
         if pr_number and (pr_number not in row or "mrdeljoe4" not in row):
             fail(f"Migration {version} must cite its merged PR and independent reviewer evidence.")
 
+    required_runs = {
+        "0063": ("#11736", "#9989", "#8205", "#3884", "#4081", "#2848", "#3754", "#1856", "#7911"),
+        "0064": ("#8254", "#4125", "#3875", "#3928", "#1955", "#2892", "#7958", "#10165", "#11818", "#337"),
+    }
+    for version, run_ids in required_runs.items():
+        row = re.search(rf"^\\| {version} \\|([^\\n]+)", migration_registry, re.M).group(1)
+        if any(run_id not in row for run_id in run_ids):
+            fail(f"Migration {version} exact-head Linux/Windows/Finance 7D proof references are incomplete.")
+    row_64 = re.search(r"^\\| 0064 \\|([^\\n]+)", migration_registry, re.M).group(1)
+    if "fbdf2a37da53bd54ceed571228514dac38fdc505" not in row_64 or "mrdeljoe4" not in row_64:
+        fail("PR #337 AccountClass reader exact-head independent review evidence is missing.")
+
     backup_path = "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt"
     backup_meta_path = backup_path + ".meta.md"
     backup = read(root, backup_path)
