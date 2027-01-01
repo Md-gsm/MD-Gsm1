@@ -392,7 +392,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             return true;
 
         var matrix = request.TaxMatrix;
-        if (matrix is null || !matrix.AllowsTaxLine(request.SourceEvent.EffectiveDate) ||
+        if (matrix is null || !matrix.IsVerifiedForDate(request.SourceEvent.EffectiveDate) ||
             !request.SourceEvent.Values.TryGetValue("tax_item_service_classification", out var itemClassification) ||
             !request.SourceEvent.Values.TryGetValue("tax_taxpayer_status", out var taxpayerStatus) ||
             !request.SourceEvent.Values.TryGetValue("tax_jurisdiction_code", out var jurisdiction))
