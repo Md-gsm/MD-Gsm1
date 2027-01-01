@@ -414,7 +414,7 @@ jobs:
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-restore
           dotnet run --project tools/MDGsm.DbMigrator/MDGsm.DbMigrator.csproj --configuration Release --no-build
           history="$(psql -d "$MDGSM_TEST_DB" -tA -v ON_ERROR_STOP=1 -c "SELECT count(*)::text || '|' || max(migration_version)::text FROM mdgsm_migration_history;")"
-          test "$history" = '55|65'
+          test "$history" = '56|65'
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_not_applicable_evidence_0063.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_coa_owner_decision_field_bindings_0064.sh
           MDGSM_TEST_DB="$MDGSM_TEST_DB" bash scripts/ci/test_accounting_tax_field_ownership_0065.sh
