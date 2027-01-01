@@ -170,7 +170,7 @@ for field, attribute in field_source_attributes.items():
     if f"WHEN '{field}' THEN '{attribute}'" not in migration:
         fail(f"Migration 0060 field-source mapping is missing {field} -> {attribute}.")
 
-if "unsupported_source_guard" not in proof or "no exact field-specific authoritative source projection" not in proof or "v_bad_unbacked_verified" not in proof:
+if "unsupported_source_guard" not in proof or "outside the exact bound Canonical contract version 2" not in proof or "v_bad_unbacked_verified" not in proof:
     fail("PostgreSQL proof must reject generic/unrelated VERIFIED source evidence and count unsupported current fields.")
 
 manual_fixture_source_fields = [
