@@ -197,6 +197,7 @@ public sealed class GenericPostingWriterTests
         var calculator = new DeterministicPostingAmountCalculator();
         var rule = fixture.Rule with
         {
+            FinancialEventTaxMode = 1,
             Lines = Array.AsReadOnly(new[]
             {
                 CreatePostingLine(1, "1101", PostingRuleLineSide.Debit, "ALWAYS", "SOURCE_AMOUNT"),
