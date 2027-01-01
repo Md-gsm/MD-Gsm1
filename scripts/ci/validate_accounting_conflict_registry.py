@@ -135,10 +135,10 @@ def main() -> int:
         "0064": ("#8254", "#4125", "#3875", "#3928", "#1955", "#2892", "#7958", "#10165", "#11818", "#337"),
     }
     for version, run_ids in required_runs.items():
-        row = re.search(rf"^\\| {version} \\|([^\\n]+)", migration_registry, re.M).group(1)
+        row = re.search(rf"^\| {version} \|([^\n]+)", migration_registry, re.M).group(1)
         if any(run_id not in row for run_id in run_ids):
             fail(f"Migration {version} exact-head Linux/Windows/Finance 7D proof references are incomplete.")
-    row_64 = re.search(r"^\\| 0064 \\|([^\\n]+)", migration_registry, re.M).group(1)
+    row_64 = re.search(r"^\| 0064 \|([^\n]+)", migration_registry, re.M).group(1)
     if "fbdf2a37da53bd54ceed571228514dac38fdc505" not in row_64 or "mrdeljoe4" not in row_64:
         fail("PR #337 AccountClass reader exact-head independent review evidence is missing.")
 
