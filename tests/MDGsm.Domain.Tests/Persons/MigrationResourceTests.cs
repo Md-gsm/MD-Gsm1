@@ -163,8 +163,8 @@ public sealed class MigrationResourceTests
         Assert.Contains(digest, row.Value, StringComparison.Ordinal);
 
         var manifest = File.ReadAllLines(Path.Combine(root, "SHA256SUMS.txt"));
-        var manifestEntry = Assert.Single(manifest.Where(line =>
-            line.EndsWith("  " + migrationPath, StringComparison.Ordinal)));
+        var manifestEntry = Assert.Single(manifest, line =>
+            line.EndsWith("  " + migrationPath, StringComparison.Ordinal));
         Assert.Equal(digest, manifestEntry[..64]);
 
         var contract = File.ReadAllText(Path.Combine(root, contractPath));
