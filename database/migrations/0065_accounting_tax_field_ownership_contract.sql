@@ -537,7 +537,7 @@ BEGIN
              WHERE e.account_code=p_account_code AND e.definition_version=p_definition_version
                AND e.field_name IN ('Nature','NormalBalance','TaxModeConstraint','RecognitionRule')
                AND e.field_status='VERIFIED')<>4) THEN
-        RAISE EXCEPTION 'Manual ALLOW requires exactly 28 Canonical v2 fields, all 19 always-required fields VERIFIED, and Nature/NormalBalance/TaxModeConstraint/RecognitionRule VERIFIED when Postable=true.'
+        RAISE EXCEPTION 'Manual ALLOW requires complete Domain Canonical evidence: exactly 28 Canonical v2 fields, all 19 always-required fields VERIFIED, and Nature/NormalBalance/TaxModeConstraint/RecognitionRule VERIFIED when Postable=true.'
             USING ERRCODE='23514';
     END IF;
 END;
