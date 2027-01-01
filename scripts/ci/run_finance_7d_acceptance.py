@@ -122,6 +122,8 @@ FILES=[
  "scripts/ci/validate_accounting_coa_owner_decision_field_bindings_0064.py",
   "scripts/ci/validate_accounting_conflict_registry.py",
   "docs/modules/accounting/MDG-ACC-CONFLICT-REGISTRY-001_v0.1.md",
+  "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt",
+  "docs/data/backups/MIGRATION_SEQUENCE_REGISTRY_FA_20270101T194453Z_PRE-0063-0064-STATUS-RECONCILIATION.txt.meta.md",
  "docs/security/accounting-runtime-privilege-matrix-fa.md",
  "tests/MDGsm.Domain.Tests/Accounting/ChartOfAccountsPostgresIntegrationTests.cs",
  "tests/MDGsm.Domain.Tests/Accounting/OpeningBalancePostgresIntegrationTests.cs",
