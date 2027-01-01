@@ -74,7 +74,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
             if (!taxMatrix)
                 return GenericPostingResult.Failure(
                     GenericPostingOutcome.PostingBlocked,
-                    "accounting_posting_persistence_tax_policy_changed");
+                    "accounting_posting_persistence_tax_matrix_changed");
 
             var accountSnapshots = new Dictionary<string, LockedAccount>(StringComparer.Ordinal);
             foreach (var line in request.Lines)
@@ -608,14 +608,14 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
                  posting_origin,financial_event_id,source_module,source_document_reference,source_event_id,source_event_type,
                  source_version,posting_purpose,source_snapshot_id,allocation_id,
                  posting_rule_version,posting_rule_sha256,posting_rule_snapshot,source_event_snapshot,
-                 source_event_sha256,tax_policy_snapshot,coa_snapshot,posting_identity,posting_line_count,receipt_id)
+                 source_event_sha256,tax_matrix_snapshot,coa_snapshot,posting_identity,posting_line_count,receipt_id)
             VALUES
                 (@journal_id,NULL,@organization_id,@fiscal_period_id,@journal_date,'GENERAL_POSTING',
                  @idempotency_key,@payload_sha256,'DRAFT',@actor,@created_audit_id,
                  'GENERAL_POSTING',@financial_event_id,@source_module,@source_document_reference,@source_event_id,@source_event_type,
                  @source_version,@posting_purpose,@source_snapshot_id,@allocation_id,
                  @posting_rule_version,@posting_rule_sha256,@posting_rule_snapshot::jsonb,@source_event_snapshot::jsonb,
-                 @source_event_sha256,@tax_policy_snapshot::jsonb,@coa_snapshot::jsonb,@posting_identity::jsonb,
+                 @source_event_sha256,@tax_matrix_snapshot::jsonb,@coa_snapshot::jsonb,@posting_identity::jsonb,
                  @posting_line_count,@receipt_id);
             """,connection,transaction);
         command.Parameters.Add("journal_id",NpgsqlDbType.Uuid).Value=journalId;
@@ -640,7 +640,7 @@ public sealed class PostgresGenericPostingPersistenceStore : IGenericPostingPers
         command.Parameters.Add("posting_rule_snapshot",NpgsqlDbType.Jsonb).Value=ruleJson;
         command.Parameters.Add("source_event_snapshot",NpgsqlDbType.Jsonb).Value=sourceEventJson;
         command.Parameters.Add("source_event_sha256",NpgsqlDbType.Char).Value=eventHash;
-        command.Parameters.Add("tax_policy_snapshot",NpgsqlDbType.Jsonb).Value=(object?)taxMatrixJson??DBNull.Value;
+        command.Parameters.Add("tax_matrix_snapshot",NpgsqlDbType.Jsonb).Value=(object?)taxMatrixJson??DBNull.Value;
         command.Parameters.Add("coa_snapshot",NpgsqlDbType.Jsonb).Value=coaSnapshotJson;
         command.Parameters.Add("posting_identity",NpgsqlDbType.Jsonb).Value=identityJson;
         command.Parameters.Add("posting_line_count",NpgsqlDbType.Integer).Value=request.Lines.Count;
