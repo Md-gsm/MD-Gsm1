@@ -173,8 +173,13 @@ def main() -> int:
     if rows != [digest]:
         fail("SHA256SUMS must contain exactly the current Migration 0063 SQL digest.")
     registry_rows = [line for line in registry.splitlines() if line.startswith("| 0063 |")]
-    if len(registry_rows) != 1 or digest not in registry_rows[0] or "AUTHORIZED_IN_PR" not in registry_rows[0]:
-        fail("Migration registry must contain exactly one AUTHORIZED_IN_PR row with the current SQL digest.")
+    if (len(registry_rows) != 1 or digest not in registry_rows[0]
+            or "VERIFIED_DISPOSABLE" not in registry_rows[0]
+            or "PR #333" not in registry_rows[0]
+            or "mrdeljoe4" not in registry_rows[0]
+            or "NO PRODUCTION APPLY" not in registry_rows[0]
+            or "fd0ddd69f31f69fc799f422b87d565e154db2859" not in registry_rows[0]):
+        fail("Migration registry must contain the exact verified-disposable 0063 SQL digest, merged PR #333, independent review and non-production boundary.")
 
     for path, expected in (
         ("database/migrations/0060_accounting_coa_domain_field_evidence.sql",
