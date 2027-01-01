@@ -126,7 +126,7 @@ def main() -> int:
     ):
         if token not in runtime_grants:
             fail(f"Runtime AccountClass ACL is missing required bounded grant/denial: {token}")
-    if re.search(r"(?im)^\\s*GRANT\\s+(?:INSERT|UPDATE|DELETE|TRUNCATE|ALL).*coa_current_account_class_vocabulary", runtime_grants):
+    if re.search(r"(?im)^\s*GRANT\s+(?:INSERT|UPDATE|DELETE|TRUNCATE|ALL).*coa_current_account_class_vocabulary", runtime_grants):
         fail("Runtime AccountClass projection must remain SELECT-only.")
 
     registry = read(root, "docs/data/MIGRATION_SEQUENCE_REGISTRY_FA.md")

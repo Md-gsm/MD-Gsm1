@@ -155,8 +155,10 @@ BEGIN
        OR has_table_privilege(current_user, 'accounting.coa_current_account_catalog', 'SELECT')
        OR has_table_privilege(current_user, 'accounting.coa_current_account_canonical_features', 'SELECT')
        OR has_table_privilege(current_user, 'accounting.coa_account_definition_sources', 'SELECT')
-       OR has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT') THEN
-        RAISE EXCEPTION 'Runtime COA access must be SELECT-only on the single approved projection, with all source objects hidden';
+       OR has_table_privilege(current_user, 'accounting.coa_current_subledger_contracts', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_account_class_vocabulary', 'SELECT')
+       OR has_table_privilege(current_user, 'accounting.coa_owner_decision_field_bindings', 'SELECT') THEN
+        RAISE EXCEPTION 'Runtime COA/AccountClass access must be SELECT-only on approved projections, with all source/evidence objects hidden';
     END IF;
 
     IF NOT has_function_privilege(current_user,
