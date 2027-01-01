@@ -39,7 +39,8 @@ public sealed partial class FirstRunOrganizationPostgresIntegrationTests
         Assert.Equal(55, migration.NewlyAppliedVersions.Count);
         Assert.Contains(61, migration.NewlyAppliedVersions);
         Assert.Contains(63, migration.NewlyAppliedVersions);
-        Assert.Equal(63, migration.NewlyAppliedVersions.Max());
+        Assert.Contains(64, migration.NewlyAppliedVersions);
+        Assert.Equal(64, migration.NewlyAppliedVersions.Max());
 
         var ownerAccountId = Guid.CreateVersion7();
         var targetAccountId = Guid.CreateVersion7();
