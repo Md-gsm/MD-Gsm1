@@ -195,7 +195,7 @@ for token in (
     "validate_accounting_manual_journal_0059.py",
     "manual-journal-canonical-evidence-0059-proof.sql",
     "55|64",
-    "newlyApplied=54",
+    "newlyApplied=55",
     "Test-AccountingManualJournal0059Checksum.ps1",
 ):
     if token not in runner and token not in windows_runner and token not in windows_checksum:
@@ -208,16 +208,16 @@ if "test_accounting_manual_journal_0059.sh" not in finance_workflow or migration
 if "test_accounting_manual_journal_0059.sh" not in o20_workflow or migration_path not in o20_workflow:
     fail("O-20 workflow must execute the Migration 0059 static and disposable proof.")
 
-if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 54 } else { 52 }" not in installer_provision
-        or "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 63 } else { 61 }" not in installer_provision
+if ("$applicationMigrationCount = if ($isDisposableMigrationDatabase) { 55 } else { 52 }" not in installer_provision
+        or "$applicationMigrationMaxVersion = if ($isDisposableMigrationDatabase) { 64 } else { 61 }" not in installer_provision
         or "$state['ApplicationMigrationCount'] = $applicationMigrationCount" not in installer_provision
         or "$state['ApplicationMigrationMaxVersion'] = $applicationMigrationMaxVersion" not in installer_provision
         or "ApplicationMigrationCount -Value $applicationMigrationCount" not in installer_provision
         or "ApplicationMigrationMaxVersion -Value $applicationMigrationMaxVersion" not in installer_provision):
     fail("Central database provisioner must persist the exact 52|61 deployment or 55|64 disposable-acceptance migration boundary for both state paths.")
-if "ApplicationMigrationCount -ne 54" not in installer_test or "ApplicationMigrationMaxVersion -ne 63" not in installer_test or "'55|64'" not in installer_test:
+if "ApplicationMigrationCount -ne 55" not in installer_test or "ApplicationMigrationMaxVersion -ne 64" not in installer_test or "'55|64'" not in installer_test:
     fail("Windows installer acceptance must require 54 migrations through version 63.")
-if "newlyApplied=54" not in windows_runner or "'55|64'" not in windows_runner:
+if "newlyApplied=55" not in windows_runner or "'55|64'" not in windows_runner:
     fail("Windows PostgreSQL runner must apply and replay exactly 54 migrations through version 63.")
 for path, body in (
     ("installer/Apply-MDGsmApplicationMigrations.ps1", installer_apply),
